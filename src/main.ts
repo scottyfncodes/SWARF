@@ -1,0 +1,449 @@
+import './style.css';
+import { Art, paintArt } from './art';
+import { AudioEngine } from './audio';
+import { H, NOZZLE_HOME, W, ZONE_NAMES } from './geom';
+import { NOZ } from './nozzle';
+import { Inspect, NozzleState, Renderer } from './render';
+import { currentShift, loadSave, recordBest, storeSave, unlocked } from './save';
+import { GRADES, Report, SHIFTS, UNLOCK_GRADE, clockText, gradeOf } from './shifts';
+import { FLAT, PATTERNS, Sim, SprayInput } from './sim';
+import { clamp, lerp } from './util';
+
+type Mode = 'title' | 'opening' | 'play' | 'inspect' | 'result' | 'closing' | 'trip';
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const cv = $<HTMLCanvasElement>('cv');
+const R = new Renderer(cv);
+const audio = new AudioEngine();
+const save = loadSave();
+audio.setMuted(save.muted);
+
+let art: Art;
+let sim: Sim | null = null;
+let mode: Mode = 'title';
+let shiftIdx = currentShift(save);
+let pendingShift = -1;
+let lid = 0;
+let paused = false;
+let pattern = FLAT;
+let time = 0;
+let blackout = 0, tripT = 0;
+let inspect: Inspect | null = null;
+let insDirt: Float32Array | null = null, insTick = 0;
+let report: Report | null = null;
+let showPct = false;
+
+// aim and nozzle
+const aim = { x: 420, y: 620, px: 420, py: 620, speed: 0, down: false };
+let reach = 0;
+const noz: NozzleState = { gx: NOZZLE_HOME.x, gy: NOZZLE_HOME.y, angle: -1.9, scale: 1, tipX: 0, tipY: 0, tx: 420, ty: 620, firing: false, pattern, visible: 0 };
+const spray: SprayInput = { on: false, tx: 0, ty: 0, nx: 0, ny: 0, hn: 300, pattern };
+
+const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* unsupported */ } };
+
+// ------------------------------------------------------------------------- UI
+const hud = $('hud'), titleUi = $('titleUi'), menu = $('menu'), logEl = $('log'), card = $('card');
+const clockEl = $('clock'), galEl = $('gal'), moistEl = $('moist'), moistBar = moistEl.querySelector('b') as HTMLElement;
+const statusEl = $('status'), pctEl = $('pct'), introEl = $('intro'), toastEl = $('toast');
+let introTimer = 0, toastTimer = 0;
+const last = { clock: '', gal: '', pct: '', moist: -1, status: '' };
+
+function setPattern(p: number, click = true) {
+  pattern = ((p % 4) + 4) % 4;
+  $('dialName').textContent = PATTERNS[pattern].name;
+  ($('dialKnob') as unknown as SVGGElement).style.transform = `rotate(${-135 + pattern * 90}deg)`;
+  const marks = $('dialMarks').children;
+  for (let i = 0; i < marks.length; i++) (marks[i] as SVGGElement).style.opacity = i === pattern ? '1' : '0.45';
+  if (click) { audio.dial(); buzz(8); }
+}
+
+function toast(text: string, warn = false, ms = 1800) {
+  toastEl.textContent = text;
+  toastEl.className = warn ? 'warn' : '';
+  toastEl.hidden = false;
+  introEl.hidden = true;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => { toastEl.classList.add('out'); toastTimer = window.setTimeout(() => (toastEl.hidden = true), 400); }, ms);
+}
+
+function showIntro() {
+  const s = SHIFTS[shiftIdx];
+  introEl.innerHTML = '';
+  const sm = document.createElement('small');
+  sm.textContent = `SHIFT ${s.id} OF ${SHIFTS.length}`;
+  introEl.append(sm, document.createTextNode(s.log));
+  if (!save.seenHelp) {
+    const em = document.createElement('em');
+    em.textContent = 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
+    introEl.append(em);
+  }
+  introEl.className = '';
+  introEl.hidden = false;
+  toastEl.hidden = true;
+  clearTimeout(introTimer);
+  introTimer = window.setTimeout(() => { introEl.classList.add('out'); introTimer = window.setTimeout(() => (introEl.hidden = true), 500); }, save.seenHelp ? 4200 : 8000);
+}
+
+function buildLog() {
+  const list = $('logList');
+  list.innerHTML = '';
+  SHIFTS.forEach((s, i) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    const open = unlocked(save, i), best = save.best[s.id];
+    b.disabled = !open;
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = String(s.id);
+    const t = document.createElement('span'); t.textContent = s.log;
+    const g = document.createElement('span'); g.className = 'g' + (best && best.g >= UNLOCK_GRADE ? ' ok' : '');
+    g.textContent = best ? GRADES[best.g] : open ? 'OPEN' : 'LOCKED';
+    b.append(n, t, g);
+    b.onclick = () => { audio.start(); audio.ui(); logEl.hidden = true; menu.hidden = true; paused = false; go(i); };
+    li.append(b);
+    list.append(li);
+  });
+}
+
+function showCard() {
+  const s = SHIFTS[shiftIdx], r = report!;
+  const g = gradeOf(r, s);
+  $('cardShift').textContent = `SHIFT ${s.id}. ${s.log}`;
+  const ge = $('cardGrade');
+  ge.textContent = r.tripped ? 'TRIPPED THE BREAKER' : GRADES[g];
+  ge.className = 'g' + g;
+  const zl = $('cardZones');
+  zl.innerHTML = '';
+  zl.hidden = r.tripped;
+  if (!r.tripped)
+    for (let z = 1; z <= 6; z++) {
+      const li = document.createElement('li'), b = document.createElement('b');
+      const v = Math.floor(r.zones[z] + 0.05);
+      li.textContent = ZONE_NAMES[z];
+      b.textContent = v + '%';
+      li.className = v >= 100 ? 'full' : v < 90 ? 'miss' : '';
+      li.append(b);
+      zl.append(li);
+    }
+  const over = r.minutes - 20;
+  $('cardStats').textContent = `WATER ${r.gallons.toFixed(1)} GAL (PAR ${s.parGal.toFixed(1)})   CLOCK ${clockText(r.minutes)}`;
+  const note = $('cardNote');
+  note.textContent = r.tripped ? 'Water in the motor housing. Shift over.' : over > 0.5 ? `Store closed at 9:00. Out at ${clockText(r.minutes)}. Manager noted it.` : over < -3 ? `Done ${Math.floor(-over)} min before close.` : '';
+  note.style.color = over > 0.5 || r.tripped ? '' : 'var(--dim)';
+  if (!r.tripped) { recordBest(save, s.id, { g, gal: r.gallons, min: r.minutes }); save.seenHelp = true; storeSave(save); }
+  const next = card.querySelector('[data-act=next]') as HTMLButtonElement;
+  next.hidden = shiftIdx >= SHIFTS.length - 1;
+  next.disabled = !unlocked(save, shiftIdx + 1);
+  next.classList.toggle('primary', !next.disabled);
+  card.hidden = false;
+  audio.stamp(r.tripped ? 0 : g);
+  buzz(r.tripped ? [40, 60, 40] : 25);
+  mode = 'result';
+}
+
+function syncChrome() {
+  const playing = mode === 'play' || mode === 'opening';
+  hud.hidden = !(playing || mode === 'inspect' || mode === 'trip');
+  $('done').hidden = $('dial').hidden = mode !== 'play';
+  titleUi.hidden = mode !== 'title';
+  $('logBtn').hidden = currentShift(save) === 0 && !save.best[1];
+  $('tap').textContent = `SHIFT ${SHIFTS[shiftIdx].id} OF ${SHIFTS.length}  ·  TAP TO LIFT THE LID`;
+  if (mode !== 'result') card.hidden = true;
+}
+
+// ----------------------------------------------------------------- game flow
+function loadShift(i: number) {
+  shiftIdx = i;
+  const s = SHIFTS[i];
+  if (!art || art.base.dataset.deep !== String(!!s.deep)) {
+    art = paintArt(Math.min(2, Math.max(1, (window.devicePixelRatio || 1))), !!s.deep);
+    art.base.dataset.deep = String(!!s.deep);
+    R.setArt(art);
+  }
+  sim = new Sim(s);
+  report = null; inspect = null; blackout = 0; showPct = false; reach = 0;
+  last.clock = last.gal = last.pct = last.status = ''; last.moist = -1;
+  moistEl.hidden = statusEl.hidden = pctEl.hidden = true;
+  audio.setPower(true);
+}
+
+/** Start (or switch to) a shift: the lid comes down if it is up, then lifts on the new mess. */
+function go(i: number) {
+  if (mode === 'title') { loadShift(i); mode = 'opening'; audio.lid(true); showIntro(); }
+  else { pendingShift = i; mode = 'closing'; audio.lid(false); }
+  syncChrome();
+}
+
+function finish() {
+  if (mode !== 'play' || !sim) return;
+  sim.computeStats();
+  report = { zones: sim.zonePct.slice(), gallons: sim.gallons, minutes: sim.elapsed / sim.shift.secPerMin, tripped: false };
+  insDirt = sim.dirtField();
+  R.prepareInspection(sim);
+  inspect = { t: 0, beamX: 390, beamY: 240, dark: 0, found: 0 };
+  mode = 'inspect';
+  audio.flashlight();
+  syncChrome();
+}
+
+function handleEvents(s: Sim) {
+  for (const e of s.events) {
+    if (e === 'knock') { audio.knock(); buzz(12); }
+    else if (e === 'clog') { audio.clog(); buzz([30, 40, 30]); }
+    else if (e === 'unclog') { audio.unclog(); buzz(20); toast('DRAIN CLEAR'); }
+    else if (e === 'trip') { audio.trip(); buzz([80, 40, 120]); mode = 'trip'; tripT = 0; syncChrome(); }
+    else if (e.startsWith('zone:')) {
+      audio.tick(); buzz(15); showPct = true;
+      toast(`${ZONE_NAMES[+e.slice(5)]} 100%`);
+    }
+  }
+  s.events.length = 0;
+}
+
+function updateHud(s: Sim) {
+  const min = s.elapsed / s.shift.secPerMin, c = clockText(min);
+  if (c !== last.clock) { clockEl.textContent = last.clock = c; clockEl.classList.toggle('late', min >= 20); }
+  const g = s.gallons.toFixed(1);
+  if (g !== last.gal) { last.gal = g; galEl.firstChild!.textContent = g + ' '; }
+  const m = Math.round(s.moisture * 100);
+  if (m !== last.moist) {
+    last.moist = m;
+    moistEl.hidden = m <= 0;
+    moistBar.style.width = m + '%';
+    moistEl.classList.toggle('hot', m >= 60);
+  }
+  const st = s.clogged ? 'DRAIN CLOGGED' : '';
+  if (st !== last.status) { last.status = st; statusEl.textContent = st; statusEl.hidden = !st; }
+  if (showPct) {
+    const p = Math.floor(s.cleanPct) + '%';
+    if (p !== last.pct) { last.pct = p; pctEl.textContent = p; pctEl.hidden = false; }
+  }
+}
+
+function updateNozzle(dt: number, active: boolean) {
+  const sp = Math.hypot(aim.x - aim.px, aim.y - aim.py) / Math.max(dt, 1e-3);
+  aim.speed += (sp - aim.speed) * Math.min(1, dt * 10);
+  aim.px = aim.x; aim.py = aim.y;
+  const firing = active && aim.down;
+  // holding still walks the nozzle in close; sweeping backs it off
+  const want = !firing ? 0 : aim.speed < 110 ? 1 : aim.speed > 300 ? 0 : -1;
+  if (want === 1) reach = Math.min(1, reach + dt / 0.75);
+  else if (want === 0) reach = Math.max(0, reach - dt / (firing ? 0.45 : 0.3));
+  const e = reach * reach * (3 - 2 * reach);
+  noz.tx += (aim.x - noz.tx) * Math.min(1, dt * 30);
+  noz.ty += (aim.y - noz.ty) * Math.min(1, dt * 30);
+  const hx = NOZZLE_HOME.x, hy = NOZZLE_HOME.y;
+  const dx = hx - noz.tx, dy = hy - noz.ty, dl = Math.hypot(dx, dy) || 1;
+  const fx = hx - dx * 0.12, fy = hy - dy * 0.12;
+  const nearD = Math.min(dl, 236);
+  const nx = noz.tx + (dx / dl) * nearD, ny = noz.ty + (dy / dl) * nearD;
+  const jit = firing ? 1.2 : 0;
+  const gx = lerp(fx, nx, e) + (Math.random() - 0.5) * jit, gy = lerp(fy, ny, e) + (Math.random() - 0.5) * jit;
+  noz.gx += (gx - noz.gx) * Math.min(1, dt * 18);
+  noz.gy += (gy - noz.gy) * Math.min(1, dt * 18);
+  noz.scale = lerp(1, 0.6, e);
+  noz.angle = Math.atan2(noz.ty - noz.gy, noz.tx - noz.gx);
+  const tl = Math.min(NOZ.tip * noz.scale, Math.hypot(noz.tx - noz.gx, noz.ty - noz.gy) - 30);
+  noz.tipX = noz.gx + Math.cos(noz.angle) * tl;
+  noz.tipY = noz.gy + Math.sin(noz.angle) * tl;
+  noz.firing = firing;
+  noz.pattern = pattern;
+  noz.visible += ((active ? 1 : 0) - noz.visible) * Math.min(1, dt * 6);
+  spray.on = firing;
+  spray.tx = noz.tx; spray.ty = noz.ty; spray.nx = noz.tipX; spray.ny = noz.tipY;
+  spray.hn = lerp(300, 170, e);
+  spray.pattern = pattern;
+}
+
+const idle = { spray: { firing: false, pattern: 0 as 0 | 1 | 2 | 3, intensity: 0, steel: 0, paint: 0, rubber: 0, concrete: 0, water: 0, gunk: 0, sizzle: 0 }, drainFlow: 0, floorDrainFlow: 0, clogged: false, backup: 0 };
+
+let lastT = 0, slow = 0, frames = 0;
+const lockQ = new URLSearchParams(location.search).has('hq');
+const perf = { sim: 0, draw: 0, n: 0 };
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  let dt = (now - lastT) / 1000;
+  lastT = now;
+  if (!(dt > 0) || dt > 0.25) dt = 1 / 60;
+  if (paused) dt = 0;
+  time += dt;
+
+  if (mode === 'opening') { lid = Math.min(1, lid + dt / 1.1); if (lid >= 1) { mode = 'play'; syncChrome(); } }
+  else if (mode === 'closing') {
+    lid = Math.max(0, lid - dt / 0.7);
+    if (lid <= 0) {
+      if (pendingShift >= 0) { loadShift(pendingShift); pendingShift = -1; mode = 'opening'; audio.lid(true); showIntro(); }
+      else { sim = null; mode = 'title'; }
+      syncChrome();
+    }
+  }
+
+  updateNozzle(dt, mode === 'play' && !paused);
+  if (sim && dt > 0 && (mode === 'play' || mode === 'inspect' || mode === 'trip' || mode === 'result')) {
+    if (mode !== 'play') spray.on = false;
+    const t0 = performance.now();
+    sim.step(dt, spray);
+    perf.sim += performance.now() - t0; perf.n++;
+    if (mode === 'play') { handleEvents(sim); updateHud(sim); } else sim.events.length = 0;
+    const h = sim.hit;
+    idle.spray.firing = spray.on;
+    idle.spray.pattern = pattern as 0 | 1 | 2 | 3;
+    idle.spray.intensity = clamp(h.strength / PATTERNS[pattern].power);
+    idle.spray.steel = h.steel; idle.spray.paint = h.paint; idle.spray.rubber = h.rubber; idle.spray.concrete = h.concrete;
+    idle.spray.water = h.water; idle.spray.gunk = h.gunk; idle.spray.sizzle = clamp(h.motor * 3);
+    idle.drainFlow = sim.drainFlow; idle.floorDrainFlow = sim.floorDrainFlow; idle.clogged = sim.clogged; idle.backup = sim.backup;
+  } else {
+    idle.spray.firing = false; idle.drainFlow = idle.floorDrainFlow = idle.backup = 0; idle.clogged = false;
+  }
+  audio.update(dt, idle);
+
+  if (mode === 'inspect' && inspect && sim) {
+    const SWEEP = 4.4;
+    inspect.t += dt;
+    const u = clamp(inspect.t / SWEEP), eu = u * u * (3 - 2 * u);
+    inspect.beamX = 390 - 262 * Math.cos(eu * Math.PI * 4);
+    inspect.beamY = lerp(250, 800, eu) + 26 * Math.sin(eu * Math.PI * 8);
+    inspect.dark = clamp(inspect.t / 0.35) * clamp((SWEEP + 0.7 - inspect.t) / 0.6);
+    insTick -= dt;
+    if (insDirt && insTick <= 0 && u < 1) {
+      const i = ((inspect.beamY / 2) | 0) * (W / 2) + ((inspect.beamX / 2) | 0);
+      if (insDirt[i] > 0.4 || insDirt[i + 9] > 0.4 || insDirt[i - 9] > 0.4) { audio.outline(); insTick = 0.16; }
+    }
+    if (inspect.t > SWEEP + 0.8) showCard();
+  }
+  if (mode === 'trip') {
+    tripT += dt;
+    blackout = tripT < 1.1 ? (Math.sin(tripT * 47) * Math.sin(tripT * 31) > 0 ? 0.82 : 0.12 + tripT * 0.2) : 0.84;
+    if (tripT > 2 && sim && !report) {
+      report = { zones: sim.zonePct.slice(), gallons: sim.gallons, minutes: sim.elapsed / sim.shift.secPerMin, tripped: true };
+      showCard();
+      syncChrome();
+    }
+  }
+
+  const t1 = performance.now();
+  R.draw({ sim, lid, nozzle: noz, inspect: mode === 'inspect' || (mode === 'result' && !report?.tripped) ? inspect : null, blackout, time, dt });
+  perf.draw += performance.now() - t1;
+
+  // step the render resolution down if the device cannot hold the frame rate
+  if (mode === 'play' && !paused) {
+    frames++;
+    if (dt > 0.024) slow++;
+    if (frames >= 150) {
+      if (slow > 60 && R.quality > 0.55 && !lockQ) { R.quality -= 0.25; R.resize(); }
+      frames = slow = 0;
+    }
+  }
+}
+
+// ----------------------------------------------------------------------- input
+const pointers = new Map<number, { x: number; y: number }>();
+let twistRef = 0;
+const twistAngle = () => {
+  const [a, b] = [...pointers.values()];
+  return Math.atan2(b.y - a.y, b.x - a.x);
+};
+function jog(dir: number) {
+  if (mode !== 'play' || !sim || paused) return;
+  if (sim.jog(dir)) { audio.jog(); buzz(18); R.jogGlow = 1; R.jogDir = dir; }
+}
+function setAim(e: PointerEvent) {
+  const p = R.toWorld(e.clientX, e.clientY);
+  aim.x = clamp(p.x, 0, W); aim.y = clamp(p.y, 0, H);
+}
+cv.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.start();
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+  if (mode === 'title') { go(shiftIdx); return; }
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) { setAim(e); aim.px = aim.x; aim.py = aim.y; aim.down = true; }
+  else { aim.down = false; if (pointers.size === 2) twistRef = twistAngle(); }
+});
+cv.addEventListener('pointermove', (e) => {
+  const p = pointers.get(e.pointerId);
+  if (!p) { if (e.pointerType === 'mouse') setAim(e); return; }
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size === 1) setAim(e);
+  else if (pointers.size === 2) {
+    let d = twistAngle() - twistRef;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) > 0.36) { jog(d > 0 ? 1 : -1); twistRef = twistAngle(); }
+  }
+});
+const lift = (e: PointerEvent) => {
+  pointers.delete(e.pointerId);
+  aim.down = false; // after a twist the remaining finger has to press again
+};
+cv.addEventListener('pointerup', lift);
+cv.addEventListener('pointercancel', lift);
+cv.addEventListener('contextmenu', (e) => e.preventDefault());
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick'])
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (!(e.target as HTMLElement).closest?.('.panel')) e.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', (e) => { const n = Date.now(); if (n - lastTouchEnd < 320) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
+
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === 'q') jog(-1);
+  else if (k === 'e') jog(1);
+  else if (k >= '1' && k <= '4' && mode === 'play') setPattern(+k - 1);
+  else if (k === ' ' && mode === 'play') { e.preventDefault(); setPattern(pattern + 1); }
+  else if (k === 'escape' && mode === 'play') openMenu(!paused);
+  else if (k === 'enter' && mode === 'title') { audio.start(); go(shiftIdx); }
+});
+
+function openMenu(open: boolean) {
+  paused = open;
+  menu.hidden = !open;
+  aim.down = false;
+  $('soundBtn').textContent = save.muted ? 'SOUND OFF' : 'SOUND ON';
+  if (!open) lastT = performance.now();
+}
+
+$('dial').addEventListener('click', () => { audio.start(); setPattern(pattern + 1); });
+$('done').addEventListener('click', () => { audio.ui(); finish(); });
+$('menuBtn').addEventListener('click', () => { audio.start(); audio.ui(); if (mode === 'play') openMenu(true); });
+$('logBtn').addEventListener('click', () => { audio.start(); audio.ui(); buildLog(); logEl.hidden = false; });
+document.addEventListener('click', (e) => {
+  const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+  if (!act) return;
+  audio.start(); audio.ui();
+  if (act === 'resume') openMenu(false);
+  else if (act === 'restart') { openMenu(false); go(shiftIdx); }
+  else if (act === 'log') { buildLog(); menu.hidden = true; logEl.hidden = false; }
+  else if (act === 'closeLog') { logEl.hidden = true; if (paused) menu.hidden = false; }
+  else if (act === 'sound') { save.muted = !save.muted; audio.setMuted(save.muted); storeSave(save); $('soundBtn').textContent = save.muted ? 'SOUND OFF' : 'SOUND ON'; }
+  else if (act === 'next') go(Math.min(SHIFTS.length - 1, shiftIdx + 1));
+  else if (act === 'redo') go(shiftIdx);
+});
+document.addEventListener('visibilitychange', () => {
+  audio.setSuspended(document.hidden);
+  if (document.hidden && mode === 'play' && !paused) openMenu(true);
+});
+window.addEventListener('resize', () => R.resize());
+window.addEventListener('orientationchange', () => setTimeout(() => R.resize(), 200));
+
+// ------------------------------------------------------------------------ boot
+async function boot() {
+  try {
+    await Promise.all(['92px "Saira Stencil One"', '600 10px "Barlow Condensed"', '500 10px "Barlow Condensed"', '500 10px "IBM Plex Mono"'].map((f) => document.fonts.load(f)));
+  } catch { /* fall back to system faces */ }
+  const deep = !!SHIFTS[shiftIdx].deep;
+  art = paintArt(Math.min(2, Math.max(1, window.devicePixelRatio || 1)), deep);
+  art.base.dataset.deep = String(deep);
+  R.setArt(art);
+  R.resize();
+  setPattern(FLAT, false);
+  syncChrome();
+  requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(frame); });
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { /* offline support is optional */ });
+  if (new URLSearchParams(location.search).has('debug'))
+    (window as unknown as Record<string, unknown>).__swarf = {
+      get sim() { return sim; }, get mode() { return mode; }, get noz() { return noz; }, get reach() { return reach; },
+      go, finish, setPattern, jog, R, save, perf,
+      // run the simulation ahead without drawing
+      ff(sec: number, sp?: SprayInput) { for (let t = 0; t < sec && sim; t += 1 / 60) sim.step(1 / 60, sp ?? { ...spray, on: false }); },
+    };
+}
+boot();
