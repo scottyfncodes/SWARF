@@ -74,7 +74,7 @@ function showIntro() {
   introEl.append(sm, document.createTextNode(s.log));
   if (!save.seenHelp) {
     const em = document.createElement('em');
-    em.textContent = 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
+    em.textContent = 'HOLD TO SPRAY. THE WATER LANDS JUST ABOVE YOUR FINGER. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
     introEl.append(em);
   }
   introEl.className = '';
@@ -344,8 +344,10 @@ function jog(dir: number) {
   if (mode !== 'play' || !sim || paused) return;
   if (sim.jog(dir)) { audio.jog(); buzz(18); R.jogGlow = 1; R.jogDir = dir; }
 }
+/** On touch the spray lands this far (CSS px) above the fingertip, so the finger never hides the work. */
+const TOUCH_LIFT = 96;
 function setAim(e: PointerEvent) {
-  const p = R.toWorld(e.clientX, e.clientY);
+  const p = R.toWorld(e.clientX, e.clientY - (e.pointerType === 'touch' ? TOUCH_LIFT : 0));
   aim.x = clamp(p.x, 0, W); aim.y = clamp(p.y, 0, H);
 }
 cv.addEventListener('pointerdown', (e) => {
