@@ -408,6 +408,22 @@ function paintHose(g: Ctx, s: number, pts: Art['hose']) {
   g.strokeStyle = 'rgba(206,232,190,0.20)';
   g.lineWidth = 14.5;
   strokePts(g, pts);
+  // braided reinforcement inside the wall
+  g.strokeStyle = 'rgba(236,246,230,0.30)';
+  g.lineWidth = 0.8;
+  g.beginPath();
+  for (let i = 0, last = -1, acc = 0; i < pts.length - 1; i++) {
+    if (i > 0) acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    if (acc < 5.5) continue;
+    acc = 0;
+    if (last >= 0) {
+      const a = pts[last], b = pts[i];
+      g.moveTo(a.x + a.nx * 7, a.y + a.ny * 7); g.lineTo(b.x - b.nx * 7, b.y - b.ny * 7);
+      g.moveTo(a.x - a.nx * 7, a.y - a.ny * 7); g.lineTo(b.x + b.nx * 7, b.y + b.ny * 7);
+    }
+    last = i;
+  }
+  g.stroke();
   g.strokeStyle = 'rgba(40,60,30,0.5)';
   g.lineWidth = 1;
   strokePts(g, pts, 10);
@@ -441,32 +457,39 @@ export function paintHoseGloss(g: Ctx, pts: Art['hose']) {
 
 // ---------------------------------------------------------------------- housing
 function paintKnobs(g: Ctx, s: number) {
-  for (const x of KNOBS) {
-    shadow(g, s, () => rr(g, x - 17, 866, x + 17, 905, 5), 5, 2, 5, 0.55);
-    g.fillStyle = lin(g, x - 13, 0, x + 13, 0, [[0, '#565c61'], [0.25, '#eef0f1'], [0.5, '#b3b9be'], [0.8, '#70777d'], [1, '#3b4045']]);
-    g.fillRect(x - 13, 858, 26, 16);
-    g.fillStyle = 'rgba(0,0,0,0.35)';
-    g.fillRect(x - 13, 866.5, 26, 1);
-    g.fillStyle = lin(g, x - 17, 0, x + 17, 0, [[0, '#050505'], [0.28, '#3e4042'], [0.45, '#2a2b2d'], [0.8, '#101011'], [1, '#000']]);
-    rr(g, x - 17, 873, x + 17, 905, 4);
+  KNOBS.forEach((x, i) => {
+    // every other one sits on a fat aluminium drum, like the feed adjusters on the real machine
+    const big = i % 2 === 1, cw = big ? 23 : 14, kw = big ? 20 : 17, ky = big ? 880 : 874;
+    shadow(g, s, () => rr(g, x - kw, 866, x + kw, 908, 5), 5, 2, 5, 0.55);
+    g.fillStyle = lin(g, x - cw, 0, x + cw, 0, [[0, '#565c61'], [0.22, '#f2f4f5'], [0.45, '#b9bfc4'], [0.8, '#757c82'], [1, '#3b4045']]);
+    rr(g, x - cw, 857, x + cw, ky + 2, 2);
+    g.fill();
+    // turned grooves and the shadowed lower edge of the collar
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let y = 862; y < ky - 2; y += big ? 6 : 8) g.fillRect(x - cw, y, cw * 2, 0.8);
+    g.fillStyle = 'rgba(255,255,255,0.5)';
+    g.fillRect(x - cw + 1, 857.6, cw * 2 - 2, 1);
+    g.fillStyle = 'rgba(0,0,0,0.4)';
+    g.fillRect(x - cw, ky - 1, cw * 2, 1.4);
+    g.fillStyle = lin(g, x - kw, 0, x + kw, 0, [[0, '#050505'], [0.28, '#3e4042'], [0.45, '#2a2b2d'], [0.8, '#101011'], [1, '#000']]);
+    rr(g, x - kw, ky, x + kw, 906, 4);
     g.fill();
     g.save();
-    rr(g, x - 17, 873, x + 17, 905, 4);
+    rr(g, x - kw, ky, x + kw, 906, 4);
     g.clip();
     g.lineWidth = 0.9;
-    for (let k = -17; k <= 17; k += 2.6) {
-      const sh = 1 - Math.abs(k) / 20;
-      g.strokeStyle = `rgba(0,0,0,${0.75})`;
-      g.beginPath(); g.moveTo(x + k, 873); g.lineTo(x + k, 901); g.stroke();
+    for (let k = -kw; k <= kw; k += 2.6) {
+      const sh = 1 - Math.abs(k) / (kw + 3);
+      g.strokeStyle = 'rgba(0,0,0,0.75)';
+      g.beginPath(); g.moveTo(x + k, ky); g.lineTo(x + k, 902); g.stroke();
       g.strokeStyle = `rgba(255,255,255,${0.16 * sh})`;
-      g.beginPath(); g.moveTo(x + k + 0.9, 873); g.lineTo(x + k + 0.9, 901); g.stroke();
+      g.beginPath(); g.moveTo(x + k + 0.9, ky); g.lineTo(x + k + 0.9, 902); g.stroke();
     }
-    g.fillStyle = lin(g, 0, 899, 0, 905, [[0, 'rgba(255,255,255,0.0)'], [0.4, 'rgba(255,255,255,0.22)'], [1, 'rgba(0,0,0,0.5)']]);
-    g.fillRect(x - 17, 899, 34, 6);
+    g.fillStyle = lin(g, 0, 900, 0, 906, [[0, 'rgba(255,255,255,0.0)'], [0.4, 'rgba(255,255,255,0.22)'], [1, 'rgba(0,0,0,0.5)']]);
+    g.fillRect(x - kw, 900, kw * 2, 6);
     g.restore();
-  }
+  });
 }
-
 function wallQuad(g: Ctx, side: number) {
   const ox0 = HOUSE.x0 + RIM, oy0 = HOUSE.y0 + RIM, ox1 = HOUSE.x1 - RIM, oy1 = HOUSE.y1 - RIM;
   const { x0, y0, x1, y1 } = FLOOR;
@@ -861,6 +884,21 @@ function paintRails(g: Ctx, s: number) {
       screw(g, r.x + r.w / 2, y + 7, 2.6);
     }
   }
+  // dimpled stainless wear strip along the right wall, where the ski rides in
+  const x0 = 688, x1 = 710, y0 = 424, y1 = 694;
+  shadow(g, s, () => rr(g, x0, y0, x1, y1, 2), 4, 2, 3, 0.45);
+  g.fillStyle = lin(g, x0, 0, x1, 0, [[0, '#8d949a'], [0.3, '#e4e7e9'], [0.55, '#bcc2c7'], [1, '#7b8288']]);
+  rr(g, x0, y0, x1, y1, 2);
+  g.fill();
+  for (let y = y0 + 6, row = 0; y < y1 - 3; y += 5.2, row++)
+    for (let x = x0 + 4 + (row % 2) * 2.6; x < x1 - 2; x += 5.2) {
+      g.fillStyle = 'rgba(40,46,52,0.42)';
+      circ(g, x + 0.5, y + 0.6, 1.35); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.75)';
+      circ(g, x - 0.3, y - 0.3, 1); g.fill();
+    }
+  bevel(g, () => rr(g, x0, y0, x1, y1, 2), 1, 0.8, 0.45);
+  for (const y of [y0 + 3.2, y1 - 3.2]) screw(g, (x0 + x1) / 2, y, 2.2, false);
 }
 
 // ------------------------------------------------------------------ upper parts
@@ -1065,13 +1103,13 @@ function paintDisc(s: number, R: () => number) {
   g.strokeStyle = 'rgba(255,255,255,0.13)'; g.lineWidth = 1.5; circ(g, 0, 0, DISC.r - 3.5); g.stroke();
   g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 1.2; circ(g, 0, 0, DISC.rimIn + 0.6); g.stroke();
   // steel face
-  g.fillStyle = '#b4b9bd';
+  g.fillStyle = '#b3b4b1';
   circ(g, 0, 0, DISC.rimIn); g.fill();
   g.save();
   circ(g, 0, 0, DISC.rimIn); g.clip();
   g.lineWidth = 0.5;
   for (let i = 0; i < 1500; i++) {
-    const r = DISC.hubR + R() * (DISC.rimIn - DISC.hubR), a = R() * TAU;
+    const r = 14 + R() * (DISC.rimIn - 14), a = R() * TAU;
     g.strokeStyle = R() < 0.5 ? `rgba(255,255,255,${R() * 0.3})` : `rgba(30,36,42,${R() * 0.26})`;
     g.beginPath(); g.arc(0, 0, r, a, a + 0.1 + R() * 1.2); g.stroke();
   }
@@ -1080,19 +1118,39 @@ function paintDisc(s: number, R: () => number) {
   g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 3; circ(g, 0, 0, 104); g.stroke();
   g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2; circ(g, 0, 0, DISC.rimIn); g.stroke();
   g.restore();
-  // stamped rotation arrow
-  for (const [ox, col, w] of [[0.9, 'rgba(255,255,255,0.75)', 2.6], [0, 'rgba(28,32,36,0.85)', 2.6]] as [number, string, number][]) {
-    g.save();
-    g.translate(ox, ox);
-    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = w; g.lineCap = 'round';
-    const r = 119, a0 = 1.85, a1 = 2.75;
-    g.beginPath(); g.arc(0, 0, r, a0, a1); g.stroke();
-    const hx = Math.cos(a1) * r, hy = Math.sin(a1) * r;
-    g.translate(hx, hy);
-    g.rotate(a1 + Math.PI / 2);
-    g.beginPath(); g.moveTo(9, 0); g.lineTo(-4, -6.5); g.lineTo(-4, 6.5); g.closePath(); g.fill();
-    g.restore();
+  // tarnish: warm bloom toward the hub, a darker band where the stone rides
+  g.save();
+  circ(g, 0, 0, DISC.rimIn); g.clip();
+  g.fillStyle = rad(g, -10, 8, 20, DISC.rimIn, [[0, 'rgba(120,92,52,0.30)'], [0.45, 'rgba(126,100,60,0.16)'], [0.8, 'rgba(60,58,54,0.10)'], [1, 'rgba(40,40,40,0.16)']]);
+  g.fillRect(-DISC.r, -DISC.r, DISC.r * 2, DISC.r * 2);
+  for (let i = 0; i < 26; i++) {
+    const a = R() * TAU, r = 30 + R() * 80;
+    g.fillStyle = `rgba(108,84,48,${0.03 + R() * 0.05})`;
+    circ(g, Math.cos(a) * r, Math.sin(a) * r, 8 + R() * 22); g.fill();
   }
+  g.restore();
+  // rotation arrow: a white label stuck near the rim
+  g.save();
+  {
+    const am = 2.3, r = 110;
+    g.translate(Math.cos(am) * r, Math.sin(am) * r);
+    g.rotate(am + Math.PI / 2);
+    g.fillStyle = 'rgba(0,0,0,0.3)';
+    g.beginPath(); g.roundRect(-25, -12, 52, 27, 2.5); g.fill();
+    g.fillStyle = lin(g, -26, -14, 26, 14, [[0, '#f4f3ee'], [0.6, '#e4e3dc'], [1, '#cfcec6']]);
+    g.beginPath(); g.roundRect(-26, -13.5, 52, 27, 2.5); g.fill();
+    g.strokeStyle = 'rgba(60,60,55,0.35)'; g.lineWidth = 0.7;
+    g.beginPath(); g.roundRect(-26, -13.5, 52, 27, 2.5); g.stroke();
+    g.strokeStyle = '#17181a'; g.fillStyle = '#17181a'; g.lineWidth = 2.6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(-16, 5); g.quadraticCurveTo(0, -9, 12, 2); g.stroke();
+    g.beginPath(); g.moveTo(19, 8); g.lineTo(6.5, 6.5); g.lineTo(14.5, -3.5); g.closePath(); g.fill();
+    // lifted corner and scuffs
+    g.fillStyle = 'rgba(120,120,112,0.35)';
+    g.beginPath(); g.moveTo(26, -13.5); g.lineTo(19, -13.5); g.lineTo(26, -7); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(90,90,84,0.3)'; g.lineWidth = 0.6;
+    for (let i = 0; i < 7; i++) { const x = -24 + R() * 46, y = -11 + R() * 22; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3 + R() * 6, y + (R() - 0.5) * 2); g.stroke(); }
+  }
+  g.restore();
   // holes
   for (let q = 0; q < 4; q++) {
     const a = Math.PI / 4 + (q * TAU) / 4, hx = Math.cos(a) * DISC.holeDist, hy = Math.sin(a) * DISC.holeDist;
@@ -1103,26 +1161,23 @@ function paintDisc(s: number, R: () => number) {
     g.strokeStyle = 'rgba(240,243,245,0.9)'; g.lineWidth = 1.6; circ(g, hx, hy, DISC.holeR + 1.4); g.stroke();
     g.strokeStyle = 'rgba(20,24,28,0.75)'; g.lineWidth = 1.6; circ(g, hx, hy, DISC.holeR + 0.2); g.stroke();
   }
-  // hub washer and nut
-  g.fillStyle = 'rgba(0,0,0,0.35)'; circ(g, 1.5, 2.5, DISC.hubR + 1); g.fill();
+  // hub: plain turned face, small washer and a countersunk bolt
+  g.fillStyle = rad(g, -4, -5, 2, DISC.hubR, [[0, '#c9c6bd'], [0.7, '#a9a69c'], [1, '#8e8b82']]);
+  circ(g, 0, 0, DISC.hubR); g.fill();
+  g.strokeStyle = 'rgba(40,36,30,0.3)'; g.lineWidth = 0.7;
+  for (const r of [DISC.hubR - 0.5, DISC.hubR - 5, DISC.hubR - 9]) { circ(g, 0, 0, r); g.stroke(); }
+  g.fillStyle = 'rgba(0,0,0,0.4)'; circ(g, 1.2, 2, 17); g.fill();
   const hg = g.createConicGradient(0.6, 0, 0);
   for (const [o, cc] of [[0, '#eef0f1'], [0.18, '#a2a8ad'], [0.36, '#d9dcde'], [0.55, '#8d9499'], [0.75, '#e3e6e8'], [1, '#eef0f1']] as [number, string][]) hg.addColorStop(o, cc);
-  g.fillStyle = hg; circ(g, 0, 0, DISC.hubR); g.fill();
-  g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 1; circ(g, 0, 0, DISC.hubR); g.stroke();
-  g.fillStyle = 'rgba(0,0,0,0.4)';
+  g.fillStyle = hg; circ(g, 0, 0, 16); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 1; circ(g, 0, 0, 16); g.stroke();
+  g.fillStyle = rad(g, -1.5, -2, 1, 9, [[0, '#e3e6e8'], [1, '#7f868c']]);
+  circ(g, 0, 0, 8.5); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 0.8; circ(g, 0, 0, 8.5); g.stroke();
+  g.fillStyle = '#1c1f22';
   g.beginPath();
-  for (let i = 0; i < 6; i++) g.lineTo(1.2 + Math.cos((i * TAU) / 6 + 0.26) * 20, 2 + Math.sin((i * TAU) / 6 + 0.26) * 20);
+  for (let i = 0; i < 6; i++) g.lineTo(Math.cos((i * TAU) / 6 + 0.26) * 4.6, Math.sin((i * TAU) / 6 + 0.26) * 4.6);
   g.fill();
-  const facets = ['#f3f5f6', '#c4c9cd', '#8e959a', '#757c82', '#a5abb0', '#dcdfe1'];
-  for (let i = 0; i < 6; i++) {
-    const a0 = (i * TAU) / 6 + 0.26, a1 = a0 + TAU / 6;
-    g.fillStyle = facets[i];
-    g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a0) * 19, Math.sin(a0) * 19); g.lineTo(Math.cos(a1) * 19, Math.sin(a1) * 19); g.closePath(); g.fill();
-  }
-  g.fillStyle = rad(g, -1.5, -2, 1, 11, [[0, '#d5d9dc'], [1, '#6f767c']]);
-  circ(g, 0, 0, 10); g.fill();
-  g.strokeStyle = '#2b2f33'; g.lineWidth = 0.8;
-  for (const r of [9.6, 7.4, 5.2]) { circ(g, 0, 0, r); g.stroke(); }
   return c;
 }
 
