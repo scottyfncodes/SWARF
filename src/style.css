@@ -1,0 +1,91 @@
+@import './fonts.css';
+:root { --ink: #ecebe4; --dim: #9b9d9a; --panel: rgba(18, 19, 20, 0.94); --line: #33363a; --lime: #8fe000; --amber: #f2c500; --red: #ef4a3c; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; width: 100%; overflow: hidden; position: fixed; inset: 0; background: #8f908c; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; font-weight: 500; color: var(--ink); }
+[hidden] { display: none !important; }
+#cv { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+button { font: inherit; font-weight: 600; letter-spacing: 0.1em; color: var(--ink); background: #24262a; border: 1px solid #44484d; border-radius: 3px; min-height: 46px; padding: 0 18px; font-size: 18px; touch-action: manipulation; cursor: pointer; }
+button:active { background: #33363b; transform: translateY(1px); }
+button.primary { background: var(--lime); border-color: #b6f23a; color: #111; }
+button.primary:active { background: #7cc400; }
+button:disabled { opacity: 0.35; pointer-events: none; }
+button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+small { font-size: 0.62em; letter-spacing: 0.14em; color: var(--dim); font-family: 'Barlow Condensed', sans-serif; font-weight: 600; }
+
+#bar { position: fixed; left: 0; right: 0; top: 0; height: calc(46px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 18px; background: rgba(16, 17, 18, 0.9); border-bottom: 1px solid #000; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 19px; font-variant-numeric: tabular-nums; }
+#bar .grow { flex: 1; }
+#menuBtn { min-height: 40px; width: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; color: var(--dim); }
+#clock { font-size: 22px; min-width: 3.2ch; }
+#clock.late { color: var(--amber); }
+#gal { color: var(--ink); white-space: nowrap; }
+#moist { display: flex; align-items: center; gap: 8px; }
+#moist i { display: block; width: 74px; height: 9px; border: 1px solid #5c6064; background: #0c0c0d; }
+#moist b { display: block; height: 100%; width: 0; background: var(--amber); }
+#moist.hot b { background: var(--red); }
+#moist.hot small { color: var(--red); }
+#status { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 15px; letter-spacing: 0.12em; color: #111; background: var(--amber); padding: 2px 8px; white-space: nowrap; }
+#pct { font-size: 14px; color: var(--dim); }
+#done { min-height: 36px; font-size: 16px; padding: 0 16px; }
+
+#dial { position: fixed; right: max(6px, env(safe-area-inset-right)); top: calc(64px + env(safe-area-inset-top)); width: 78px; min-height: 0; padding: 3px 3px 5px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+#dial:active { background: none; transform: none; }
+#dial svg { display: block; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.45)); }
+#dialKnob { transition: transform 0.14s cubic-bezier(0.3, 1.5, 0.6, 1); }
+#dialName { font-size: 14px; letter-spacing: 0.14em; background: rgba(16, 17, 18, 0.9); padding: 1px 7px 2px; border-radius: 2px; }
+
+#intro, #toast { position: fixed; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); padding: 9px 16px 10px; text-align: center; pointer-events: none; max-width: min(92vw, 620px); }
+#intro { top: calc(62px + env(safe-area-inset-top)); font-family: 'IBM Plex Mono', monospace; font-size: 17px; line-height: 1.35; transition: opacity 0.5s; }
+#intro small { display: block; margin-bottom: 2px; }
+#intro em { display: block; font-style: normal; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; letter-spacing: 0.08em; color: var(--dim); margin-top: 6px; }
+#intro.out, #toast.out { opacity: 0; }
+#toast { top: calc(62px + env(safe-area-inset-top)); font-weight: 600; letter-spacing: 0.14em; font-size: 16px; transition: opacity 0.4s; }
+#toast.warn { background: var(--amber); color: #111; border-color: #000; }
+
+#titleUi { position: fixed; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 16px; pointer-events: none; }
+#tap { margin: 0; font-weight: 600; font-size: 19px; letter-spacing: 0.22em; background: rgba(16, 17, 18, 0.88); padding: 7px 16px 8px; animation: breathe 2.4s ease-in-out infinite; }
+#logBtn { pointer-events: auto; }
+@keyframes breathe { 50% { opacity: 0.55; } }
+
+.sheet { position: fixed; inset: 0; background: rgba(6, 7, 8, 0.6); display: grid; place-items: center; padding: 16px; }
+.panel { width: min(520px, 100%); max-height: 100%; overflow: auto; background: #141516; border: 1px solid var(--line); padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 10px; }
+h2 { margin: 0 0 6px; font-family: 'Saira Stencil One', 'Barlow Condensed', sans-serif; font-weight: 400; font-size: 30px; letter-spacing: 0.06em; }
+#controls { margin: 10px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: 16px; line-height: 1.3; }
+#controls dt { font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); font-size: 14px; padding-top: 1px; }
+#controls dd { margin: 0; }
+#logList { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; }
+#logList button { width: 100%; display: grid; grid-template-columns: 2ch 1fr auto; gap: 12px; align-items: center; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 4px; min-height: 52px; font-family: 'IBM Plex Mono', monospace; font-weight: 500; font-size: 15px; letter-spacing: 0; line-height: 1.3; }
+#logList li:last-child button { border-bottom: 1px solid var(--line); }
+#logList button:active { background: #24262a; transform: none; }
+#logList .n { color: var(--dim); }
+#logList .g { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; letter-spacing: 0.12em; font-size: 14px; color: var(--dim); white-space: nowrap; }
+#logList .g.ok { color: var(--lime); }
+
+#card { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(600px, calc(100% - 20px)); background: var(--panel); border: 1px solid var(--line); padding: 16px 20px 18px; animation: rise 0.35s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes rise { from { transform: translate(-50%, 30px); opacity: 0; } }
+#cardShift { margin: 0 0 10px; font-family: 'IBM Plex Mono', monospace; font-size: 14px; color: var(--dim); }
+#cardGrade { font-family: 'Saira Stencil One', 'Barlow Condensed', sans-serif; font-size: 44px; line-height: 1; letter-spacing: 0.04em; padding: 8px 12px 9px; border: 3px solid currentColor; display: inline-block; margin-bottom: 14px; animation: stamp 0.22s cubic-bezier(0.3, 1.6, 0.5, 1) 0.15s backwards; }
+@keyframes stamp { from { transform: scale(1.5); opacity: 0; } }
+#cardGrade.g0 { color: var(--red); }
+#cardGrade.g1 { color: var(--amber); }
+#cardGrade.g2 { color: var(--ink); }
+#cardGrade.g3, #cardGrade.g4 { color: var(--lime); }
+#cardZones { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 3px 28px; font-size: 17px; }
+#cardZones li { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--line); padding: 3px 0; letter-spacing: 0.08em; font-weight: 600; }
+#cardZones b { font-family: 'IBM Plex Mono', monospace; font-weight: 500; letter-spacing: 0; }
+#cardZones li.miss b { color: var(--red); }
+#cardZones li.full b { color: var(--lime); }
+#cardStats, #cardNote { margin: 0 0 6px; font-family: 'IBM Plex Mono', monospace; font-size: 15px; line-height: 1.4; }
+#cardNote { color: var(--amber); }
+#cardBtns { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+#cardBtns button { flex: 1 1 auto; }
+
+@media (max-width: 520px) {
+  #bar { gap: 10px; font-size: 16px; }
+  #clock { font-size: 18px; }
+  #moist i { width: 44px; }
+  #cardGrade { font-size: 32px; }
+  #cardZones { grid-template-columns: 1fr; }
+  #dial { width: 62px; } #dial svg { width: 56px; height: 56px; }
+}
+@media (prefers-reduced-motion: reduce) { #tap { animation: none; } #card, #cardGrade { animation: none; } }

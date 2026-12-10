@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>SWARF</title>
+<meta name="description" content="Hose out the edge grinder at the end of the shift.">
+<meta name="theme-color" content="#141516">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SWARF">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" hidden>
+  <div id="bar">
+    <button id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="square"/></svg></button>
+    <span id="clock" aria-label="Clock">8:40</span>
+    <span id="gal">0.0 <small>GAL</small></span>
+    <span id="moist" hidden><small>MOTOR</small><i><b></b></i></span>
+    <span id="status" hidden></span>
+    <span class="grow"></span>
+    <span id="pct" hidden></span>
+    <button id="done">DONE</button>
+  </div>
+  <button id="dial" aria-label="Spray pattern">
+    <svg viewBox="-40 -40 80 80" width="72" height="72" aria-hidden="true">
+      <circle r="38" fill="#141516" stroke="#3a3d40" stroke-width="1.5"/>
+      <g id="dialMarks" fill="none" stroke="#8b8f93" stroke-width="2" stroke-linecap="round">
+        <g transform="rotate(-135)"><circle cx="0" cy="-27" r="2.2" fill="#8b8f93" stroke="none"/></g>
+        <g transform="rotate(-45)"><path d="M-6 -27h12"/></g>
+        <g transform="rotate(45)"><circle cx="-5" cy="-27" r="1.4" fill="#8b8f93" stroke="none"/><circle cx="0" cy="-29" r="1.4" fill="#8b8f93" stroke="none"/><circle cx="5" cy="-27" r="1.4" fill="#8b8f93" stroke="none"/><circle cx="0" cy="-24.5" r="1.4" fill="#8b8f93" stroke="none"/></g>
+        <g transform="rotate(135)"><path d="M-6 -29q3 -3 6 0t6 0M-6 -24.5q3 -3 6 0t6 0" stroke-width="1.5"/></g>
+      </g>
+      <g id="dialKnob"><circle r="17" fill="#2a2c2f" stroke="#55595d" stroke-width="1.5"/><path d="M0 -17v10" stroke="#ff7a12" stroke-width="4" stroke-linecap="round"/></g>
+    </svg>
+    <span id="dialName">FLAT</span>
+  </button>
+  <div id="intro" hidden></div>
+  <div id="toast" hidden></div>
+</div>
+
+<div id="titleUi" hidden>
+  <p id="tap">TAP TO LIFT THE LID</p>
+  <button id="logBtn">SHIFT LOG</button>
+</div>
+
+<div id="menu" class="sheet" hidden>
+  <div class="panel">
+    <h2>PAUSED</h2>
+    <button data-act="resume" class="primary">RESUME</button>
+    <button data-act="restart">RESTART SHIFT</button>
+    <button data-act="log">SHIFT LOG</button>
+    <button data-act="sound" id="soundBtn">SOUND ON</button>
+    <dl id="controls">
+      <dt>Spray</dt><dd>Touch and hold. Drag to aim. Hold still to move in close.</dd>
+      <dt>Pattern</dt><dd>Tap the dial. JET strips paste and rust at close range. FLAT covers ground. SHOWER flushes loose debris to the drain. MIST rinses film.</dd>
+      <dt>Disc</dt><dd>Twist two fingers to jog it a quarter turn. Keyboard: Q / E.</dd>
+      <dt>Order</dt><dd>Runoff carries grime downhill and leaves it there. Work top to bottom, back to front.</dd>
+      <dt>Drain</dt><dd>If the hose clogs, hold SHOWER on the outlet.</dd>
+      <dt>Motor</dt><dd>Keep water off the stainless housing.</dd>
+    </dl>
+  </div>
+</div>
+
+<div id="log" class="sheet" hidden>
+  <div class="panel">
+    <h2>SHIFT LOG</h2>
+    <ol id="logList"></ol>
+    <button data-act="closeLog">BACK</button>
+  </div>
+</div>
+
+<div id="card" hidden>
+  <p id="cardShift"></p>
+  <div id="cardGrade"></div>
+  <ul id="cardZones"></ul>
+  <p id="cardStats"></p>
+  <p id="cardNote"></p>
+  <div id="cardBtns">
+    <button data-act="next" class="primary">NEXT SHIFT</button>
+    <button data-act="redo">REDO</button>
+    <button data-act="log">SHIFT LOG</button>
+  </div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
