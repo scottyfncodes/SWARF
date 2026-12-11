@@ -11,6 +11,8 @@ export interface NozzleState {
   gx: number; gy: number; angle: number; scale: number;
   tipX: number; tipY: number; tx: number; ty: number;
   firing: boolean; pattern: number; visible: number;
+  pressure: number; // trigger squeeze 0..1
+  reticle: number; // 0..1, shown when aim is not under the pointer (two-thumb touch)
 }
 export interface Inspect {
   t: number; // seconds since the lights went down
@@ -277,6 +279,7 @@ export class Renderer {
     this.drawLid(g, f.lid);
     if (sim) this.drawSpray(g, sim, f);
     if (f.nozzle.visible > 0.01) this.drawNozzle(g, f.nozzle);
+    if (f.nozzle.reticle > 0.01 && !f.inspect) this.drawReticle(g, f.nozzle);
     if (f.inspect) this.drawInspect(g, f.inspect);
     if (f.blackout > 0) {
       g.fillStyle = `rgba(3,4,6,${f.blackout})`;
@@ -412,7 +415,7 @@ export class Renderer {
     const { drops, splashes } = this;
     if (nz.firing && hit.on) {
       const pat = nz.pattern;
-      const count = Math.round((pat === JET ? 7 : pat === FLAT ? 13 : pat === SHOWER ? 18 : 9) * Math.min(3, dt * 60));
+      const count = Math.round((pat === JET ? 7 : pat === FLAT ? 13 : pat === SHOWER ? 18 : 9) * Math.min(3, dt * 60) * (0.35 + 0.65 * nz.pressure));
       const ux = hit.ux, uy = hit.uy;
       for (let i = 0; i < count; i++) {
         // sample the footprint; SHOWER favours a ring of separate streams
@@ -522,6 +525,22 @@ export class Renderer {
     g.rotate(n.angle + Math.PI / 2);
     g.scale(n.scale, n.scale);
     g.drawImage(this.noz[n.firing ? 1 : 0], -NOZ.px, -NOZ.py, NOZ.w, NOZ.h);
+    g.restore();
+  }
+
+  /** Aim mark for two-thumb touch play: where the water will land. */
+  private drawReticle(g: Ctx, n: NozzleState) {
+    const a = n.reticle * (n.firing ? 0.4 : 0.95), r = n.firing ? 17 : 13;
+    g.save();
+    g.translate(n.tx, n.ty);
+    g.lineCap = 'butt';
+    for (const [col, w] of [[`rgba(0,0,0,${0.55 * a})`, 4], [`rgba(255,255,255,${a})`, 1.8]] as [string, number][]) {
+      g.strokeStyle = col; g.lineWidth = w;
+      g.beginPath();
+      for (let q = 0; q < 4; q++) { const a0 = (q * Math.PI) / 2 + 0.3; g.moveTo(Math.cos(a0) * r, Math.sin(a0) * r); g.arc(0, 0, r, a0, a0 + Math.PI / 2 - 0.6); }
+      g.stroke();
+    }
+    if (!n.firing) { g.fillStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.arc(0, 0, 1.8, 0, Math.PI * 2); g.fill(); }
     g.restore();
   }
 

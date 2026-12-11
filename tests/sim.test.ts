@@ -127,3 +127,14 @@ describe('grading', () => {
     expect(gradeOf({ zones: z(100), gallons: 5, minutes: 10, tripped: true }, s)).toBe(0);
   });
 });
+
+describe('trigger pressure', () => {
+  it('half pressure uses half the water and shifts less paste', () => {
+    const full = new Sim(SHIFTS[2]), half = new Sim(SHIFTS[2]);
+    const p0 = total(full.paste);
+    run(full, 2, spray(400, 600, FLAT, true));
+    run(half, 2, { ...spray(400, 600, FLAT, true), pressure: 0.5 });
+    expect(half.gallons).toBeCloseTo(full.gallons / 2, 5);
+    expect(p0 - total(half.paste)).toBeLessThan(p0 - total(full.paste));
+  });
+});
