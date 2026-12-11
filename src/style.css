@@ -34,11 +34,27 @@ small { font-size: 0.62em; letter-spacing: 0.14em; color: var(--dim); font-famil
 #dialKnob { transition: transform 0.14s cubic-bezier(0.3, 1.5, 0.6, 1); }
 #dialName { font-size: 14px; letter-spacing: 0.14em; background: rgba(16, 17, 18, 0.9); padding: 1px 7px 2px; border-radius: 2px; }
 
-#trig { position: fixed; left: 0; bottom: 0; width: 150px; height: calc(300px + env(safe-area-inset-bottom)); touch-action: none; }
-#trig i { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 34px; bottom: calc(34px + env(safe-area-inset-bottom)); width: 20px; background: rgba(16, 17, 18, 0.92); border: 1px solid rgba(236, 235, 228, 0.55); border-radius: 2px; box-shadow: 0 3px 6px rgba(0, 0, 0, 0.4); overflow: hidden; }
-#trig i::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0 24%, rgba(255, 255, 255, 0.28) 24% calc(24% + 1px), transparent calc(24% + 1px) 25%); }
-#trig b { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--lime); }
-#trig span { position: absolute; left: calc(max(12px, env(safe-area-inset-left)) + 26px); bottom: calc(36px + env(safe-area-inset-bottom)); writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; font-weight: 600; letter-spacing: 0.16em; color: var(--ink); background: rgba(16, 17, 18, 0.9); padding: 6px 1px; border-radius: 2px; }
+#trig { position: fixed; left: 0; bottom: 0; width: 150px; height: calc(310px + env(safe-area-inset-bottom)); touch-action: none; }
+/* the pressure lever: a ribbed handle that rides a graduated rail under the left thumb */
+#trig .lever { position: absolute; left: max(10px, env(safe-area-inset-left)); top: 30px; bottom: calc(26px + env(safe-area-inset-bottom)); width: 66px; --p: 0; --k: 42px; }
+#trigPsi { position: absolute; left: 0; right: 0; top: -24px; text-align: center; font: 500 13px 'IBM Plex Mono', monospace; color: var(--dim); background: rgba(16, 17, 18, 0.9); border-radius: 2px; padding: 1px 0 2px; font-variant-numeric: tabular-nums; }
+#trig.on #trigPsi { color: var(--lime); }
+#trig.boost #trigPsi { color: #ffb347; }
+#trig .rail { position: absolute; left: 22px; width: 22px; top: 6px; bottom: 6px; border-radius: 11px; background: linear-gradient(90deg, #08090a, #1d1f22 45%, #0b0c0d); border: 1px solid rgba(236, 235, 228, 0.35); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.8), 0 3px 8px rgba(0, 0, 0, 0.45); overflow: hidden; }
+#trigFill { position: absolute; left: 3px; right: 3px; bottom: 3px; height: calc(var(--p) * (100% - var(--k) + 12px) + var(--k) / 2 - 6px); opacity: 0; border-radius: 8px; background: linear-gradient(0deg, var(--lime), #c8ff4a); box-shadow: 0 0 10px rgba(143, 224, 0, 0.6); transition: height 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.15s; }
+#trig.on #trigFill { opacity: 1; }
+#trig.held #trigFill { transition: opacity 0.15s; }
+#trig.on:not(.boost) #trigKnob em { background: var(--lime); box-shadow: 0 0 6px rgba(143, 224, 0, 0.8); }
+#trig.boost #trigFill { background: linear-gradient(0deg, var(--lime) 0%, #ffd23a 60%, #ff7a12 100%); box-shadow: 0 0 12px rgba(255, 140, 30, 0.6); }
+#trig .ticks { position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0 calc(10% - 1px), rgba(255, 255, 255, 0.22) calc(10% - 1px) 10%); pointer-events: none; }
+#trig .rail small { position: absolute; left: 50%; transform: translateX(-50%) rotate(180deg); writing-mode: vertical-rl; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; color: rgba(236, 235, 228, 0.55); }
+#trig .rail .hi { top: 8px; } #trig .rail .lo { bottom: 8px; }
+#trigKnob { position: absolute; left: 0; width: 66px; height: var(--k); bottom: calc(var(--p) * (100% - var(--k))); border-radius: 10px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; background: linear-gradient(180deg, #5a5d61, #2c2e31 55%, #1c1d1f); border: 1px solid #000; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 10px rgba(0, 0, 0, 0.55); transition: bottom 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), background 0.15s; }
+#trigKnob em { display: block; width: 38px; height: 3px; border-radius: 2px; background: rgba(0, 0, 0, 0.55); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18); }
+#trig.boost #trigKnob { background: linear-gradient(180deg, #ffa24a, #ff7a12 55%, #c95300); transition: background 0.15s; }
+#trig.boost #trigKnob em { background: rgba(90, 30, 0, 0.55); box-shadow: 0 1px 0 rgba(255, 220, 180, 0.4); }
+#trig.held #trigKnob { transition: background 0.15s; }
+#trig .lever .rail { z-index: 0; } #trigKnob { z-index: 1; }
 #jogs { position: fixed; left: 170px; bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; }
 #jogs button { min-height: 50px; width: 56px; padding: 0; font-size: 26px; line-height: 1; background: rgba(16, 17, 18, 0.92); border-color: rgba(236, 235, 228, 0.4); }
 #jogs span { font-size: 12px; font-weight: 600; letter-spacing: 0.16em; background: rgba(16, 17, 18, 0.9); padding: 2px 7px; border-radius: 2px; }

@@ -9,7 +9,7 @@ Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when 
 | | Touch (iPad) | Mouse / keyboard |
 |---|---|---|
 | Aim | Right thumb, below the machine: drag to move the aim mark | Move the mouse |
-| Spray | Left thumb on the pressure bar, bottom left. Higher is harder and uses more water | Hold left button |
+| Spray | The right thumb sprays a gentle stream while it is down. For more, slide the pressure lever (bottom left) up with the left thumb: higher is harder and uses more water | Hold left button |
 | Move in close | Hold the aim still while spraying | Same |
 | Pattern | Tap the dial (right edge) | Click the dial, `1`–`4`, or `Space` to cycle |
 | Jog the disc a quarter turn | JOG DISC arrows below the machine, or twist two fingers | `Q` / `E` |

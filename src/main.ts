@@ -180,7 +180,7 @@ function showIntro() {
   }
   if (!save.seenHelp) {
     const em = document.createElement('em');
-    em.textContent = aim.touch ? 'KEEP BOTH THUMBS BELOW THE MACHINE. RIGHT: DRAG TO AIM. LEFT: PRESSURE BAR TO SPRAY. HOLD THE AIM STILL TO MOVE IN CLOSE.' : 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
+    em.textContent = aim.touch ? 'KEEP BOTH THUMBS BELOW THE MACHINE. RIGHT: DRAG TO AIM AND SPRAY. LEFT: SLIDE THE LEVER UP FOR MORE PRESSURE. HOLD THE AIM STILL TO MOVE IN CLOSE.' : 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
     introEl.append(em);
   }
   introEl.className = '';
@@ -212,7 +212,8 @@ function syncChrome() {
   $('fullBtn').hidden = standalone || (!canFull && !iOS);
   if (mode !== 'title') $('fsHint').hidden = true;
   $('jogs').hidden = mode !== 'play' || !aim.touch;
-  if (mode !== 'play') aim.down = false;
+  if (mode !== 'play') { aim.down = false; thumbDown = false; pointers.clear(); }
+  syncSpray();
   titleUi.hidden = mode !== 'title';
   // a brand-new operator goes straight to the machine; the shop opens after the first shift
   const seasoned = save.career.plays > 0 || currentShift(save) > 0 || !!save.best[1];
@@ -482,7 +483,7 @@ function setAim(e: PointerEvent) {
   aim.x = clamp(p.x, 0, W); aim.y = clamp(p.y, 0, H);
 }
 /** Two-thumb touch: the right thumb drags the aim mark like a trackpad, so no finger covers the work. */
-const trig = $('trig'), trigFill = $('trigFill');
+const trig = $('trig');
 function touchMode() {
   if (aim.touch) return;
   aim.touch = true;
@@ -511,6 +512,8 @@ cv.addEventListener('pointerdown', (e) => {
   }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp });
   if (e.pointerType === 'touch') {
+    thumbDown = pointers.size === 1;
+    syncSpray();
     if (pointers.size === 2) {
       twistRef = twistAngle();
       const q = pair(), w = R.toWorld(q.mx, q.my);
@@ -549,21 +552,30 @@ cv.addEventListener('wheel', (e) => {
 const lift = (e: PointerEvent) => {
   pointers.delete(e.pointerId);
   if (e.pointerType !== 'touch') aim.down = false;
+  else if (thumbDown || pointers.size === 0) { thumbDown = false; syncSpray(); }
 };
 cv.addEventListener('pointerup', lift);
 cv.addEventListener('pointercancel', lift);
 
-// left thumb: the pressure bar. Touch to spray; higher on the bar is harder.
-let trigId = -1;
-function setTrig(e: PointerEvent | null) {
-  let p = 0;
-  if (e) {
-    const r = trig.getBoundingClientRect();
-    p = 0.35 + 0.65 * clamp((r.bottom - 60 - e.clientY) / (r.height - 120));
-    aim.pressure = p;
-  }
-  aim.down = !!e && mode === 'play' && !paused;
-  trigFill.style.height = Math.round(p * 100) + '%';
+// Spraying on touch: the right thumb on the machine sprays the lowest stream while it aims;
+// the left thumb on the pressure lever adds power, higher is harder.
+const LOW = 0.35;
+let trigId = -1, trigP = 0, thumbDown = false;
+const trigKnob = $('trigKnob'), trigPsi = $('trigPsi'), lever = trig.querySelector<HTMLElement>('.lever')!;
+function syncSpray() {
+  const lev = trigId !== -1, on = (lev || thumbDown) && mode === 'play' && !paused;
+  if (aim.touch) { aim.down = on; aim.pressure = lev ? trigP : LOW; }
+  const p = on ? aim.pressure : 0;
+  lever.style.setProperty('--p', String(lev ? (trigP - LOW) / (1 - LOW) : 0));
+  trig.classList.toggle('on', on);
+  trig.classList.toggle('boost', on && lev);
+  trig.classList.toggle('held', lev);
+  trigPsi.textContent = on ? `${Math.round((300 + 1200 * p) / 10) * 10} PSI` : 'IDLE';
+}
+function setTrig(e: PointerEvent) {
+  const r = trig.querySelector('.rail')!.getBoundingClientRect(), k = trigKnob.offsetHeight;
+  trigP = LOW + (1 - LOW) * clamp((r.bottom - k / 2 - e.clientY) / Math.max(1, r.height - k));
+  syncSpray();
 }
 trig.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -571,10 +583,11 @@ trig.addEventListener('pointerdown', (e) => {
   if (trigId !== -1) return;
   trigId = e.pointerId;
   try { trig.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+  buzz(8);
   setTrig(e);
 });
 trig.addEventListener('pointermove', (e) => { if (e.pointerId === trigId) setTrig(e); });
-const release = (e: PointerEvent) => { if (e.pointerId === trigId) { trigId = -1; setTrig(null); } };
+const release = (e: PointerEvent) => { if (e.pointerId === trigId) { trigId = -1; syncSpray(); } };
 trig.addEventListener('pointerup', release);
 trig.addEventListener('pointercancel', release);
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -613,6 +626,8 @@ function openMenu(open: boolean) {
   paused = open;
   menu.hidden = !open;
   aim.down = false;
+  if (open) { thumbDown = false; trigId = -1; }
+  syncSpray();
   $('soundBtn').textContent = save.muted ? 'SOUND OFF' : 'SOUND ON';
   if (!open) lastT = performance.now();
 }
