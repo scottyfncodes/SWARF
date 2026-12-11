@@ -310,7 +310,7 @@ export const MILESTONES: Milestone[] = [
   { id: 'half', name: 'HALFWAY', desc: 'Pass shift 4', cr: 150, test: (d) => isCleared(d, 4) },
   { id: 'closing', name: 'CLOSING DAY', desc: 'Pass shift 8', cr: 300, test: (d) => isCleared(d, 8) },
   { id: 'gold3', name: 'GOLD STANDARD', desc: 'Gold on three shifts', cr: 150, test: (d) => tierCount(d, 3) >= 3 },
-  { id: 'perfect', name: 'PERFECT', desc: 'A PERFECT shift', cr: 200, test: (d) => tierCount(d, 4) >= 1 },
+  { id: 'perfect', name: 'PERFECT', desc: 'A PERFECT shift', cr: 150, test: (d) => tierCount(d, 4) >= 1 },
   { id: 'streak', name: 'HOT HAND', desc: 'Five silver-or-better shifts in a row', cr: 120, test: (d) => d.career.bestStreak >= 5 },
   { id: 'decorated', name: 'DECORATED', desc: 'Eight mastery medals', cr: 150, test: (d) => medalCount(d) >= 8 },
   { id: 'career', name: 'TEN THOUSAND', desc: '10,000 career score', cr: 200, test: (d) => careerScore(d) >= 10000 },
@@ -337,8 +337,10 @@ export function checkMilestones(d: SaveData) {
 
 // ================================================================== settling
 
-export const STAR_PAY = [0, 20, 30, 40, 80]; // first time reaching bronze, silver, gold, perfect
-export const MEDAL_PAY = 40;
+export const STAR_PAY = [0, 15, 20, 30, 60]; // first time reaching bronze, silver, gold, perfect
+export const MEDAL_PAY = 30;
+/** a record pays one credit per this many points of improvement */
+export const RECORD_DIV = 12;
 export const CHALLENGE_PAY = 50;
 
 export interface CreditLine { label: string; cr: number }
@@ -387,7 +389,7 @@ export function settle(d: SaveData, shiftIdx: number, r: Report, challengeId: st
   if (score.grade >= UNLOCK_GRADE) pay('SHIFT PAY', 10 + 5 * Math.min(3, tier));
   const record = score.total > prevBest;
   if (record) {
-    if (score.grade >= UNLOCK_GRADE) pay(prevBest ? 'NEW RECORD' : 'FIRST SCORE', Math.ceil((score.total - prevBest) / 10));
+    if (score.grade >= UNLOCK_GRADE) pay(prevBest ? 'NEW RECORD' : 'FIRST SCORE', Math.ceil((score.total - prevBest) / RECORD_DIV));
     rec.score = score.total;
   }
   rec.top = Math.max(rec.top, score.shift);
