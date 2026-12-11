@@ -1,8 +1,9 @@
 /** Per-frame compositing: art, grime mask, water, wet look, debris, spray, nozzle, inspection. */
 import { Art, LID, UPPER, paintHoseGloss } from './art';
 import { CELL, DISC, DN, DZ, FC, FH, FW, GH, GW, H, HOUSE, OUTLET, Up, W, MOTOR } from './geom';
-import { NOZ, paintNozzle } from './nozzle';
-import { JET, FLAT, SHOWER, MIST, PTEX, RET, Sim, WAX } from './sim';
+import { NOZ, hosePaint, paintNozzle } from './nozzle';
+import type { Look } from './progress';
+import { JET, FLAT, SHOWER, MIST, CURL, RET, Sim, GRIT } from './sim';
 import { TAU, clamp, hash, lerp } from './util';
 
 type Ctx = CanvasRenderingContext2D;
@@ -50,6 +51,11 @@ export class Renderer {
   private maskC: HTMLCanvasElement; private maskG: Ctx; private maskI: ImageData; private mask32: Uint32Array;
   private wetC!: HTMLCanvasElement; private wetG!: Ctx;
   private noz: HTMLCanvasElement[] = [];
+  private look: Look | null = null;
+  private hoseP: ReturnType<typeof hosePaint> | null = null;
+  /** raking light sweep, seconds since it was switched on (Infinity when off) */
+  rakeT = Infinity;
+  private resC: HTMLCanvasElement | null = null;
   private outC: HTMLCanvasElement; private outG: Ctx; // inspection outlines
   private revC: HTMLCanvasElement; private revG: Ctx;
   private tmpC: HTMLCanvasElement; private tmpG: Ctx;
@@ -81,9 +87,16 @@ export class Renderer {
     if (!this.wetC) {
       [this.wetC, this.wetG] = canvas(art.wet.width, art.wet.height);
       [this.discC, this.discCG] = canvas(art.disc.width, art.disc.height);
-      this.noz = [paintNozzle(art.scale, false), paintNozzle(art.scale, true)];
     }
+    if (this.look) this.setLook(this.look);
     this.lastSim = null;
+  }
+
+  /** Repaint the operator's sprayer for the equipped look. */
+  setLook(look: Look) {
+    this.look = look;
+    this.hoseP = hosePaint(look.hose);
+    if (this.art) this.noz = [paintNozzle(this.art.scale, false, { look }), paintNozzle(this.art.scale, true, { look })];
   }
 
   resize() {
@@ -213,6 +226,54 @@ export class Renderer {
 
   // -------------------------------------------------------------------- inspection
   prepareInspection(sim: Sim) {
+    this.rakeT = Infinity;
+    const found = this.traceOutlines(sim);
+    this.revG.clearRect(0, 0, W / 2, H / 2);
+    return found;
+  }
+
+  /** Raking light (inspection upgrade): sweep a low light across the pan and show what is left. */
+  startRake(sim: Sim) {
+    this.traceOutlines(sim);
+    this.rakeT = 0;
+  }
+
+  private drawRake(g: Ctx, dt: number) {
+    const T = 1.6;
+    this.rakeT += dt;
+    if (this.rakeT > T + 0.6) { this.rakeT = Infinity; return; }
+    const u = Math.min(1, this.rakeT / T), y = HOUSE.y0 - 120 + (HOUSE.y1 - HOUSE.y0 + 240) * u;
+    const fade = this.rakeT > T ? 1 - (this.rakeT - T) / 0.6 : 1;
+    const t = this.tmpG;
+    t.setTransform(1, 0, 0, 1, 0, 0);
+    t.globalCompositeOperation = 'source-over';
+    t.clearRect(0, 0, W, H);
+    // residue catches the low light as an amber glint, ringed in the inspector's red
+    if (this.resC) {
+      t.imageSmoothingEnabled = true;
+      t.drawImage(this.resC, 0, 0, W, H);
+      t.globalCompositeOperation = 'source-in';
+      t.fillStyle = 'rgba(255,196,48,0.42)';
+      t.fillRect(0, 0, W, H);
+      t.globalCompositeOperation = 'source-over';
+    }
+    t.drawImage(this.outC, 0, 0);
+    t.globalCompositeOperation = 'destination-in';
+    const band = t.createLinearGradient(0, y - 260, 0, y + 40);
+    band.addColorStop(0, 'rgba(0,0,0,0)'); band.addColorStop(0.75, 'rgba(0,0,0,0.85)'); band.addColorStop(0.9, 'rgba(0,0,0,1)'); band.addColorStop(1, 'rgba(0,0,0,0)');
+    t.fillStyle = band;
+    t.fillRect(0, 0, W, H);
+    t.globalCompositeOperation = 'source-over';
+    const glow = g.createLinearGradient(0, y - 70, 0, y + 30);
+    glow.addColorStop(0, 'rgba(255,240,200,0)'); glow.addColorStop(0.8, `rgba(255,240,200,${0.22 * fade})`); glow.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = glow;
+    g.fillRect(HOUSE.x0, y - 70, HOUSE.x1 - HOUSE.x0, 100);
+    g.globalAlpha = 0.9 * fade;
+    g.drawImage(this.tmpC, 0, 0);
+    g.globalAlpha = 1;
+  }
+
+  private traceOutlines(sim: Sim) {
     const d = sim.dirtField(), g = this.tmpG;
     const [mc, mg] = canvas(FW, FH), im = mg.createImageData(FW, FH), px = new Uint32Array(im.data.buffer);
     let found = 0;
@@ -223,6 +284,7 @@ export class Renderer {
         if (v > 0.42) { px[i] = 0xff0000ff; found++; }
       }
     mg.putImageData(im, 0, 0);
+    this.resC = mc;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = 'source-over';
     g.clearRect(0, 0, W, H);
@@ -236,7 +298,6 @@ export class Renderer {
     g.globalAlpha = 1;
     this.outG.clearRect(0, 0, W, H);
     this.outG.drawImage(this.tmpC, 0, 0);
-    this.revG.clearRect(0, 0, W / 2, H / 2);
     return found;
   }
 
@@ -278,6 +339,7 @@ export class Renderer {
 
     this.drawLid(g, f.lid);
     if (sim) this.drawSpray(g, sim, f);
+    if (sim && this.rakeT !== Infinity && !f.inspect) this.drawRake(g, f.dt);
     if (f.nozzle.visible > 0.01) this.drawNozzle(g, f.nozzle);
     if (f.nozzle.reticle > 0.01 && !f.inspect) this.drawReticle(g, f.nozzle);
     if (f.inspect) this.drawInspect(g, f.inspect);
@@ -337,30 +399,37 @@ export class Renderer {
       g.translate(d.x, d.y);
       g.rotate(d.rot);
       const s = d.size;
-      if (d.kind === WAX) {
-        // pale curled shaving
-        const r = (1.7 + d.seed * 1.6) * s, end = 2.2 + d.seed * 3.2;
-        g.strokeStyle = 'rgba(30,34,10,0.35)';
-        g.lineWidth = 1.4 * s;
-        g.beginPath(); g.arc(0.7, 1, r, 0, end); g.stroke();
-        g.strokeStyle = d.seed > 0.66 ? '#e9e3c8' : d.seed > 0.33 ? '#d6cfae' : '#c8c2a4';
-        g.lineWidth = 1.2 * s;
-        g.beginPath(); g.arc(0, 0, r, 0, end); g.stroke();
-        g.strokeStyle = 'rgba(255,255,255,0.6)';
-        g.lineWidth = 0.4 * s;
-        g.beginPath(); g.arc(0, 0, r + 0.4, end * 0.3, end * 0.6); g.stroke();
+      if (d.kind === GRIT) {
+        // crumb of spent abrasive and dried swarf: dull, irregular, a glint of steel in it
+        const r = (1.9 + d.seed * 1.5) * s;
+        g.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * TAU, rr = r * (0.7 + 0.5 * hash(k, (d.seed * 977) | 0, 13));
+          k ? g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        g.closePath();
+        g.fillStyle = 'rgba(10,12,8,0.35)';
+        g.save(); g.translate(0.8, 1.1); g.fill(); g.restore();
+        g.fillStyle = d.seed > 0.6 ? '#5b574d' : d.seed > 0.3 ? '#4a463e' : '#6a655a';
+        g.fill();
+        g.strokeStyle = 'rgba(210,205,190,0.45)';
+        g.lineWidth = 0.6;
+        g.beginPath(); g.arc(-0.3, -0.3, r * 0.75, 3.4, 4.9); g.stroke();
+        if (d.seed > 0.45) { g.fillStyle = 'rgba(240,244,248,0.85)'; g.fillRect(r * 0.2, -r * 0.4, 0.9, 0.9); }
       } else {
-        // black p-tex ribbon
-        const L = 15 * s, wob = (d.seed - 0.5) * 14;
-        g.strokeStyle = 'rgba(0,0,0,0.4)';
-        g.lineWidth = 4.2;
-        g.beginPath(); g.moveTo(-L + 1.5, 2.5); g.bezierCurveTo(-L / 3, -wob + 2.5, L / 3, wob + 2.5, L + 1.5, -wob * 0.4 + 2.5); g.stroke();
-        g.strokeStyle = '#0c0c0d';
-        g.lineWidth = 3.6;
-        g.beginPath(); g.moveTo(-L, 0); g.bezierCurveTo(-L / 3, -wob, L / 3, wob, L, -wob * 0.4); g.stroke();
-        g.strokeStyle = 'rgba(255,255,255,0.32)';
-        g.lineWidth = 0.9;
-        g.beginPath(); g.moveTo(-L + 2, -1); g.bezierCurveTo(-L / 3, -wob - 1, L / 3, wob - 1, L - 2, -wob * 0.4 - 1); g.stroke();
+        // steel burr curl: a sliver of edge wound into a tight coil
+        const L = 11 * s, rr = 3.2 * s, turns = 2.5 + d.seed * 1.5;
+        const coil = (ox: number, oy: number) => {
+          g.beginPath();
+          for (let k = 0; k <= 48; k++) {
+            const u = k / 48, ph = u * turns * TAU + d.seed * 6;
+            const x = (u - 0.5) * 2 * L + Math.cos(ph) * rr + ox, y = Math.sin(ph) * rr * 0.8 + (d.seed - 0.5) * 6 * Math.sin(u * Math.PI) + oy;
+            k ? g.lineTo(x, y) : g.moveTo(x, y);
+          }
+        };
+        g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 2.6; coil(1.2, 1.8); g.stroke();
+        g.strokeStyle = '#7d848b'; g.lineWidth = 2; coil(0, 0); g.stroke();
+        g.strokeStyle = 'rgba(236,242,248,0.9)'; g.lineWidth = 0.7; coil(-0.4, -0.5); g.stroke();
       }
       g.restore();
     }
@@ -397,8 +466,8 @@ export class Renderer {
     }
     for (const pk of sim.packets) {
       const p = pts[Math.min(n - 1, Math.max(0, Math.round(pk.s * (n - 1))))];
-      g.fillStyle = pk.kind === WAX ? '#ece3c6' : '#0c0c0d';
-      g.beginPath(); g.ellipse(p.x, p.y, pk.kind === WAX ? 3.5 : 5, pk.kind === WAX ? 3 : 9, Math.atan2(p.nx, -p.ny) + Math.PI / 2, 0, TAU); g.fill();
+      g.fillStyle = pk.kind === GRIT ? '#4a463e' : '#9aa1a8';
+      g.beginPath(); g.ellipse(p.x, p.y, pk.kind === GRIT ? 3.5 : 4, pk.kind === GRIT ? 3 : 8, Math.atan2(p.nx, -p.ny) + Math.PI / 2, 0, TAU); g.fill();
     }
     g.restore();
     paintHoseGloss(g, pts);
@@ -519,9 +588,11 @@ export class Renderer {
       const ex = Math.max(W + 70, x1 + 60), ey = H + 110;
       g.lineCap = 'round';
       g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x1, y1, ex - 40, y1 + (ey - y1) * 0.45, ex, ey);
-      g.strokeStyle = '#143d1f'; g.lineWidth = 50 * k; g.stroke();
-      g.strokeStyle = '#1f6b34'; g.lineWidth = 44 * k; g.stroke();
-      g.strokeStyle = 'rgba(140,220,150,0.3)'; g.lineWidth = 8 * k; g.setLineDash([]); g.translate(-9 * k, -9 * k); g.stroke(); g.translate(9 * k, 9 * k);
+      const hp = this.hoseP ?? { edge: '#143d1f', body: '#1f6b34', hi: 'rgba(140,220,150,0.3)', rib: '', style: 'garden' };
+      g.strokeStyle = hp.edge; g.lineWidth = 50 * k; g.stroke();
+      g.strokeStyle = hp.body; g.lineWidth = 44 * k; g.stroke();
+      if (hp.style === 'braid' || hp.style === 'steel') { g.strokeStyle = hp.rib; g.lineWidth = 40 * k; g.setLineDash([1.2 * k, 6 * k]); g.stroke(); g.setLineDash([]); }
+      g.strokeStyle = hp.hi; g.lineWidth = 8 * k; g.setLineDash([]); g.translate(-9 * k, -9 * k); g.stroke(); g.translate(9 * k, 9 * k);
     }
     g.translate(n.gx, n.gy);
     g.rotate(n.angle + Math.PI / 2);
@@ -604,4 +675,4 @@ function shade(p: number, f: number, n: number, slope: number, k: number) {
   return (((a > 1 ? 1 : a) * 255) << 24) | ((b < 0 ? 0 : b) << 16) | ((g < 0 ? 0 : g) << 8) | (r < 0 ? 0 : r);
 }
 
-void CELL; void FC; void OUTLET; void PTEX; void FLAT;
+void CELL; void FC; void OUTLET; void CURL; void FLAT;

@@ -582,6 +582,36 @@ export class AudioEngine {
     });
   }
 
+  /** Score counter: one light ratchet tooth of a punch clock. */
+  count(): void {
+    this.shot((t) => {
+      this.noise(t, { type: "bandpass", f: 4200, q: 4, d: 0.006, g: 0.16 });
+      this.tone(t, { type: "triangle", f: 2400, f1: 2100, d: 0.012, g: 0.04 });
+    });
+  }
+
+  /** Shop Credits landing: a stamped token dropped on a steel bench. */
+  credit(): void {
+    this.shot((t) => {
+      this.noise(t, { type: "bandpass", f: 3000, q: 3, d: 0.01, g: 0.3 });
+      this.tone(t, { f: 2093, d: 0.22, g: 0.07 });
+      this.tone(t, { f: 3136, d: 0.16, g: 0.04 });
+      this.tone(t + 0.07, { f: 2637, d: 0.3, g: 0.07 });
+      this.tone(t + 0.07, { f: 3951, d: 0.18, g: 0.03 });
+    });
+  }
+
+  /** Unlock or purchase: latch snaps, then a bright two-note ring off the part. */
+  unlock(): void {
+    this.shot((t) => {
+      this.noise(t, { type: "bandpass", f: 1600, q: 1.5, d: 0.02, g: 0.45 });
+      this.tone(t, { f: 180, f1: 110, d: 0.07, g: 0.35 });
+      this.tone(t + 0.05, { f: 1568, d: 0.35, g: 0.06 });
+      this.tone(t + 0.13, { f: 2349, d: 0.45, g: 0.06 });
+      this.tone(t + 0.13, { f: 3520, d: 0.25, g: 0.02 });
+    });
+  }
+
   ui(): void {
     this.shot((t) => {
       this.tone(t, { f: 210, f1: 160, d: 0.035, g: 0.16 });

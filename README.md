@@ -17,21 +17,32 @@ Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when 
 
 ## The job
 
-- **JET** is narrow and strong but short-ranged. It strips swarf paste and knocks P-tex ribbons loose, and it is the only thing that lifts rust, at close range.
+- **JET** is narrow and strong but short-ranged. It strips swarf paste and knocks steel burr curls off the rods and pulley, and it is the only thing that lifts rust, at close range.
 - **FLAT** is the wide fan for covering ground.
-- **SHOWER** is gentle and uses the most water. It floats loose debris to the drain and clears a clogged hose when held on the outlet.
+- **SHOWER** is gentle and uses the most water. It floats loose abrasive grit to the drain and clears a clogged hose when held on the outlet.
 - **MIST** rinses thin film for very little water.
 - Nothing vanishes. Runoff carries what you wash off down the pan to the outlet and leaves a film where it slows or pools. Work top to bottom, back to front.
 - Hidden spots (inside the disc holes, the rim under the guard, behind the pulley, under the carriage) need the nozzle close in, a disc jog, or a jet along the front lip of the carriage. They only matter for a PERFECT.
 - Keep water off the stainless motor housing. Fill the moisture meter and the breaker trips.
 - Less water and an early finish grade higher. CLEAN or better opens the next shift.
 
+## Score, credits and the workbench
+
+Every shift scores out of 1,000: cleaning quality 450, coverage 200, water 150, time 100, safe operation 100. Water, time and safety points only count in proportion to how clean the machine is, so finishing fast and dry never beats finishing clean. A PERFECT grade adds 100 and every main zone at 100% adds 50.
+
+- **Targets.** Each shift has bronze, silver and gold scores (one to three stars) and a PERFECT tier. Stars need at least CLEAN.
+- **Mastery medals.** Water Saver, Clock Puncher, No Corners Cut and Shop-Clean, per shift.
+- **Shop Credits.** Paid for passing (more with more stars), for beating your record (on the improvement only), for first stars, medals and challenges, and for career milestones. Replaying the same result earns only the small shift wage.
+- **Equipment** (WORKBENCH › EQUIPMENT): pressure head, flow restrictor, spray wand, degreaser doser, drain hose bore and inspection light. Every level changes the simulation, several carry tradeoffs, higher levels open as the campaign goes on, and any owned level (stock included) can be fitted.
+- **Sprayer** (WORKBENCH › SPRAYER): body, accents, nozzle head, grip, hose and decal, plus themed sets. Visual only. Prestige finishes are earned through milestones, never bought.
+- **Challenges** (SHIFTS › a passed shift): Rationed, Closing Bell, Fan Seized, White Glove, District Manager and Lean Shift. Optional, unlocked by campaign progress, and worth a score multiplier when beaten.
+
 ## Development
 
 ```
 npm install
 npm run dev      # local server
-npm test         # simulation and save tests
+npm test         # simulation, scoring, progression and save tests
 npm run build    # type-check and build to dist/
 ```
 

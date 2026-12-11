@@ -24,6 +24,7 @@
     <span id="gal">0.0 <small>GAL</small></span>
     <span id="moist" hidden><small>MOTOR</small><i><b></b></i></span>
     <span id="status" hidden></span>
+    <span id="chal" hidden></span>
     <span class="grow"></span>
     <span id="pct" hidden></span>
     <button id="done">DONE</button>
@@ -43,14 +44,21 @@
     </svg>
     <span id="dialName">FLAT</span>
   </button>
+  <ol id="zoneBar" hidden aria-label="Zone readout"></ol>
+  <button id="lamp" hidden aria-label="Raking light"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg><i id="lampRing"></i><span>LAMP</span></button>
   <div id="intro" hidden></div>
   <div id="toast" hidden></div>
 </div>
 
 <div id="titleUi" hidden>
   <p id="tap">TAP TO LIFT THE LID</p>
-  <button id="logBtn">SHIFT LOG</button>
+  <nav id="nav">
+    <button id="logBtn">SHIFTS</button>
+    <button id="benchBtn">WORKBENCH<i id="benchDot" hidden></i></button>
+    <button id="careerBtn">CAREER</button>
+  </nav>
 </div>
+<div id="wallet" hidden><small>SHOP CREDITS</small><b class="crNum">0</b></div>
 
 <div id="menu" class="sheet" hidden>
   <div class="panel">
@@ -58,6 +66,7 @@
     <button data-act="resume" class="primary">RESUME</button>
     <button data-act="restart">RESTART SHIFT</button>
     <button data-act="log">SHIFT LOG</button>
+    <button data-act="quit">LEAVE SHIFT</button>
     <button data-act="sound" id="soundBtn">SOUND ON</button>
     <dl id="controls">
       <dt>Spray</dt><dd>Keep both thumbs below the machine. Right thumb drags to move the aim mark. Left thumb on the pressure bar sprays: higher is harder and uses more water. Hold the aim still to move in close.</dd>
@@ -72,22 +81,69 @@
 
 <div id="log" class="sheet" hidden>
   <div class="panel">
-    <h2>SHIFT LOG</h2>
-    <ol id="logList"></ol>
-    <button data-act="closeLog">BACK</button>
+    <div id="logView">
+      <header class="ph"><h2>SHIFT LOG</h2><span id="logSum" class="sum"></span></header>
+      <ol id="logList"></ol>
+    </div>
+    <div id="detail" hidden></div>
+    <button data-act="closeLog">CLOSE</button>
+  </div>
+</div>
+
+<div id="bench" class="sheet" hidden>
+  <div class="panel wide">
+    <header class="ph"><h2>WORKBENCH</h2><span class="cr"><small>SHOP CREDITS</small><b class="crNum">0</b></span></header>
+    <div class="tabs" role="tablist">
+      <button data-tab="equip" role="tab">EQUIPMENT</button>
+      <button data-tab="sprayer" role="tab">SPRAYER</button>
+    </div>
+    <section id="equipTab">
+      <p id="equipSum" class="sum"></p>
+      <ul id="upList"></ul>
+    </section>
+    <section id="sprayTab" hidden>
+      <div id="stage">
+        <canvas id="preview" aria-label="Sprayer preview"></canvas>
+        <div id="pvBar"><div><b id="pvName"></b><small id="pvMeta"></small></div><button id="pvAct" hidden></button></div>
+      </div>
+      <div id="slots" class="chips"></div>
+      <ul id="items"></ul>
+      <p id="collect" class="sum"></p>
+    </section>
+    <button data-act="closeBench">CLOSE</button>
+  </div>
+</div>
+
+<div id="career" class="sheet" hidden>
+  <div class="panel">
+    <header class="ph"><h2>CAREER</h2></header>
+    <ul id="careerStats"></ul>
+    <h3>SHIFT RECORDS</h3>
+    <ol id="careerTable"></ol>
+    <h3>MILESTONES</h3>
+    <ul id="milestones"></ul>
+    <button data-act="closeCareer">CLOSE</button>
   </div>
 </div>
 
 <div id="card" hidden>
-  <p id="cardShift"></p>
-  <div id="cardGrade"></div>
-  <ul id="cardZones"></ul>
-  <p id="cardStats"></p>
-  <p id="cardNote"></p>
+  <div class="cardScroll">
+    <p id="cardShift"></p>
+    <div id="cardHead">
+      <div id="cardGrade"></div>
+      <div id="cardScore"><small>SCORE <span id="scoreTier"></span></small><b id="scoreNum">0</b><span id="scoreStars"></span><em id="scorePb"></em></div>
+    </div>
+    <ul id="cardZones"></ul>
+    <ul id="cardParts"></ul>
+    <p id="cardStats"></p>
+    <p id="cardNote"></p>
+    <div id="cardPay" hidden></div>
+  </div>
   <div id="cardBtns">
     <button data-act="next" class="primary">NEXT SHIFT</button>
     <button data-act="redo">REDO</button>
-    <button data-act="log">SHIFT LOG</button>
+    <button data-act="log">SHIFTS</button>
+    <button data-act="bench">WORKBENCH</button>
   </div>
 </div>
 <script type="module" src="/src/main.ts"></script>

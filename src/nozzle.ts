@@ -1,4 +1,9 @@
-/** The pistol-grip spray nozzle in the operator's hand: grey body, orange trigger, orange quick-connect. */
+/**
+ * The pistol-grip spray nozzle in the operator's hand. Stock: grey body, orange
+ * trigger, orange quick-connect. Every visible part takes its colour and finish
+ * from the equipped Look; the stock look paints exactly as it always has.
+ */
+import type { Cosmetic, Finish, Look } from './progress';
 import { TAU } from './util';
 
 type Ctx = CanvasRenderingContext2D;
@@ -32,39 +37,209 @@ const DARK: [number, string][] = [[0, '#0e0f10'], [0.2, '#3a3c3f'], [0.38, '#5e6
 const ORANGE: [number, string][] = [[0, '#8f3300'], [0.2, '#f26a00'], [0.4, '#ff9a3a'], [0.6, '#f06000'], [1, '#7a2a00']];
 const SKIN: [number, string][] = [[0, '#9a5d41'], [0.22, '#d9a07d'], [0.5, '#f0c6a8'], [0.78, '#d39876'], [1, '#93573c']];
 
-export function paintNozzle(scale: number, pressed: boolean): HTMLCanvasElement {
+// ---------------------------------------------------------------- colour
+type Stops = [number, string][];
+const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const css = (c: number[]) => `rgb(${c.map((v) => Math.round(Math.max(0, Math.min(255, v)))).join(',')})`;
+/** k < 1 darkens toward black; k > 1 lifts toward white by k - 1. */
+const tone = (hex: string, k: number) => { const c = rgb(hex); return css(k <= 1 ? c.map((v) => v * k) : c.map((v) => v + (255 - v) * (k - 1))); };
+const SHAPES: Record<Finish, [number, number][]> = {
+  satin: [[0, 0.38], [0.16, 0.76], [0.36, 1.35], [0.5, 1], [0.78, 0.64], [1, 0.3]],
+  matte: [[0, 0.5], [0.22, 0.82], [0.42, 1.1], [0.58, 0.95], [0.82, 0.7], [1, 0.45]],
+  metal: [[0, 0.32], [0.12, 0.78], [0.27, 1.55], [0.34, 1.05], [0.5, 1.22], [0.64, 0.72], [0.8, 1.3], [1, 0.3]],
+  chrome: [[0, 0.12], [0.09, 1.9], [0.2, 0.36], [0.36, 1.75], [0.48, 0.22], [0.55, 1.45], [0.72, 1], [0.88, 0.38], [1, 0.1]],
+};
+/** Cylinder lighting for a colour and finish. */
+export const lit = (hex: string, f: Finish = 'satin'): Stops => SHAPES[f].map(([o, k]) => [o, tone(hex, k)]);
+const isStock = (c: Cosmetic) => c.id.endsWith('-stock');
+const bodyStops = (c: Cosmetic) => (isStock(c) ? GREY : lit(c.c, c.finish));
+const accentStops = (c: Cosmetic, pressed = false): Stops =>
+  isStock(c) ? (pressed ? [[0, '#7a2a00'], [0.3, '#e86000'], [0.6, '#d85600'], [1, '#6a2400']] : ORANGE) : pressed ? lit(tone(c.c, 0.85), c.finish === 'chrome' ? 'metal' : c.finish) : lit(c.c, c.finish);
+
+/** Hose colours for the sprite and the supply run drawn by the renderer. */
+export function hosePaint(h: Cosmetic) {
+  if (isStock(h)) return { edge: '#143d1f', body: '#1f6b34', hi: 'rgba(140,220,150,0.35)', rib: 'rgba(0,0,0,0.25)', style: 'garden' };
+  const [r, g, b] = rgb(h.c);
+  const hi = h.style === 'smooth' ? 'rgba(255,255,255,0.32)' : `rgba(${Math.min(255, r + 120)},${Math.min(255, g + 120)},${Math.min(255, b + 120)},0.4)`;
+  return { edge: tone(h.c, 0.55), body: h.style === 'braid' ? `rgba(${r},${g},${b},0.85)` : h.c, hi, rib: h.style === 'steel' ? 'rgba(40,44,48,0.55)' : h.style === 'braid' ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.25)', style: h.style ?? 'garden' };
+}
+
+/** The hose run in the sprite, from the quick-connect back toward the operator. */
+function paintHose(g: Ctx, h: Cosmetic) {
+  const p = hosePaint(h);
+  const path = () => { g.beginPath(); g.moveTo(20, 236); g.bezierCurveTo(26, 290, 60, 330, 120, 420); };
+  g.save();
+  g.strokeStyle = p.edge; g.lineWidth = 50; path(); g.stroke();
+  g.strokeStyle = p.body; g.lineWidth = 44; g.stroke();
+  if (p.style === 'braid' || p.style === 'steel') {
+    // woven reinforcement: two crossing sets of fine wraps
+    g.save(); g.clip();
+    g.lineWidth = 1.3;
+    for (let i = 0; i < 26; i++) {
+      const y = 232 + i * 7.5, x = 22 + ((y - 236) / 184) ** 2 * 98;
+      g.strokeStyle = p.rib;
+      g.beginPath(); g.moveTo(x - 26, y + 9); g.lineTo(x + 26, y - 9); g.stroke();
+      g.strokeStyle = 'rgba(0,0,0,0.22)';
+      g.beginPath(); g.moveTo(x - 26, y - 9); g.lineTo(x + 26, y + 9); g.stroke();
+    }
+    g.restore();
+  }
+  g.strokeStyle = p.hi; g.lineWidth = 9;
+  g.beginPath(); g.moveTo(8, 236); g.bezierCurveTo(14, 290, 46, 330, 104, 420); g.stroke();
+  if (p.style === 'garden') {
+    g.strokeStyle = p.rib; g.lineWidth = 1.5;
+    for (let i = 0; i < 9; i++) { const y = 250 + i * 20, x = 22 + i * i * 1.25; g.beginPath(); g.moveTo(x - 22, y + 4); g.lineTo(x + 22, y - 6); g.stroke(); }
+  }
+  g.restore();
+}
+
+/** Clip region and wrap shading for anything printed on the barrel. */
+function barrelPath(g: Ctx) {
+  g.beginPath();
+  g.moveTo(-22, -130); g.lineTo(22, -130); g.lineTo(33, 30); g.lineTo(-33, 30); g.closePath();
+}
+
+function paintDecal(g: Ctx, d: Cosmetic) {
+  if (d.style === 'none') return;
+  g.save();
+  barrelPath(g);
+  g.clip();
+  if (d.style === 'stencil') {
+    g.save();
+    g.translate(2, -52); g.rotate(-Math.PI / 2);
+    g.font = '15px "Saira Stencil One", "Barlow Condensed", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(0,0,0,0.78)';
+    g.fillText('SWARF', 0, 0);
+    g.restore();
+  } else if (d.style === 'hazard') {
+    g.save();
+    g.beginPath(); g.rect(-40, -24, 80, 22); g.clip();
+    g.fillStyle = d.c; g.fillRect(-40, -24, 80, 22);
+    g.fillStyle = d.c2 ?? '#111';
+    for (let x = -60; x < 50; x += 12) { g.beginPath(); g.moveTo(x, -2); g.lineTo(x + 6, -2); g.lineTo(x + 22, -24); g.lineTo(x + 16, -24); g.closePath(); g.fill(); }
+    g.restore();
+  } else if (d.style === 'checker') {
+    const sz = 6.5;
+    for (let r = 0; r < 2; r++)
+      for (let x = -36; x < 36; x += sz) {
+        g.fillStyle = ((Math.round(x / sz) + r) & 1) ? d.c : (d.c2 ?? '#fff');
+        g.fillRect(x, -14 + r * sz, sz, sz);
+      }
+  } else if (d.style === 'pin') {
+    g.strokeStyle = d.c; g.lineWidth = 1.6;
+    for (const sd of [-1, 1]) {
+      g.beginPath(); g.moveTo(sd * 13, -118); g.lineTo(sd * 19, 8); g.stroke();
+      g.beginPath(); g.moveTo(sd * 16, -118); g.quadraticCurveTo(sd * 15, -124, sd * 9, -124); g.stroke();
+    }
+    g.lineWidth = 0.9;
+    g.beginPath(); g.moveTo(-6, -44); g.quadraticCurveTo(0, -52, 6, -44); g.quadraticCurveTo(0, -36, -6, -44); g.stroke();
+  } else if (d.style === 'flake') {
+    g.save();
+    g.translate(0, -26);
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3.2;
+    const arm = () => { for (let k = 0; k < 6; k++) { g.save(); g.rotate((k * TAU) / 6); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -11); g.moveTo(0, -6); g.lineTo(-3.5, -9); g.moveTo(0, -6); g.lineTo(3.5, -9); g.stroke(); g.restore(); } };
+    arm();
+    g.strokeStyle = d.c; g.lineWidth = 1.8;
+    arm();
+    g.restore();
+  } else if (d.style === 'tag') {
+    g.save();
+    g.translate(0, -26);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(0.8, 1.2, 12, 0, TAU); g.fill();
+    g.fillStyle = d.c; g.beginPath(); g.arc(0, 0, 12, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1; g.beginPath(); g.arc(0, 0, 9.5, 0, TAU); g.stroke();
+    g.fillStyle = '#111';
+    g.font = '600 8px "Barlow Condensed", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('QC', 0, -2.5);
+    g.font = '600 5px "Barlow Condensed", sans-serif';
+    g.fillText('PASSED', 0, 4);
+    g.restore();
+  }
+  // wrap: the print follows the curve of the barrel
+  g.fillStyle = lin(g, -33, 0, 33, 0, [[0, 'rgba(0,0,0,0.5)'], [0.25, 'rgba(0,0,0,0.08)'], [0.38, 'rgba(255,255,255,0.12)'], [0.55, 'rgba(0,0,0,0)'], [0.85, 'rgba(0,0,0,0.25)'], [1, 'rgba(0,0,0,0.55)']]);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillRect(-40, -140, 80, 180);
+  g.restore();
+}
+
+/** Pistol grip surface: under the hand in play, on show on the bench. */
+function paintGrip(g: Ctx, grip: Cosmetic) {
+  if (isStock(grip)) { tube(g, 44, 30, 190, 33, DARK, 12); return; }
+  const f: Finish = grip.style === 'leather' ? 'satin' : 'matte';
+  tube(g, 44, 30, 190, 33, lit(grip.c, f), 12);
+  g.save();
+  g.beginPath(); g.roundRect(-33, 44, 66, 146, 12); g.clip();
+  if (grip.style === 'tape') {
+    for (let y = 30; y < 200; y += 9) {
+      g.strokeStyle = 'rgba(0,0,0,0.32)'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(-34, y + 10); g.lineTo(34, y); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 0.8;
+      g.beginPath(); g.moveTo(-34, y + 11.4); g.lineTo(34, y + 1.4); g.stroke();
+    }
+  } else if (grip.style === 'stipple') {
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    for (let y = 48; y < 190; y += 5) for (let x = -30 + ((y / 5) & 1) * 2.5; x < 32; x += 5) { g.beginPath(); g.arc(x, y, 1.1, 0, TAU); g.fill(); }
+  } else if (grip.style === 'leather') {
+    g.setLineDash([3, 3]);
+    g.strokeStyle = 'rgba(240,210,160,0.65)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(-1, 46); g.lineTo(-1, 188); g.stroke();
+    g.setLineDash([]);
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(2, 46); g.lineTo(2, 188); g.stroke();
+  }
+  g.restore();
+}
+
+function paintHead(g: Ctx, head: Cosmetic) {
+  const st = head.style;
+  const stops: Stops = st === 'knurl' && isStock(head) ? DARK : st === 'bumper' ? lit(head.c, 'matte') : st === 'mirror' ? lit(head.c, 'chrome') : st === 'steel' ? lit(head.c, 'metal') : lit(head.c, 'satin');
+  tube(g, -200, 25, -152, 28, stops, 6);
+  if (st === 'bumper') {
+    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2.2;
+    for (const y of [-190, -180, -170, -160]) { g.beginPath(); g.moveTo(-26, y); g.lineTo(26, y); g.stroke(); }
+  } else {
+    const fine = st !== 'knurl';
+    g.strokeStyle = fine ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.6)';
+    g.lineWidth = fine ? 1 : 1.6;
+    for (let k = -24; k <= 24; k += fine ? 3.2 : 4.4) { g.beginPath(); g.moveTo(k * 0.9, -196); g.lineTo(k, -156); g.stroke(); }
+    g.strokeStyle = fine ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.14)';
+    g.lineWidth = 0.8;
+    for (let k = -22; k <= 6; k += fine ? 3.2 : 4.4) { g.beginPath(); g.moveTo(k * 0.9 + 1.4, -196); g.lineTo(k + 1.4, -156); g.stroke(); }
+  }
+}
+
+export interface PaintOpts { look: Look; hand?: boolean }
+
+export function paintNozzle(scale: number, pressed: boolean, opts: PaintOpts): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = NOZ.w * scale;
   c.height = NOZ.h * scale;
   const g = c.getContext('2d')!;
   g.scale(scale, scale);
   g.translate(NOZ.px, NOZ.py);
+  drawNozzle(g, scale, pressed, opts);
+  return c;
+}
+
+/** Paint the sprayer at the current transform (pivot at the origin, tip up). */
+export function drawNozzle(g: Ctx, scale: number, pressed: boolean, { look, hand = true }: PaintOpts) {
+  g.save();
   g.lineJoin = 'round';
   g.lineCap = 'round';
+  const BODY = bodyStops(look.body), ACC = accentStops(look.accent);
 
-  // garden hose trailing back toward the operator
-  g.save();
-  g.strokeStyle = '#143d1f';
-  g.lineWidth = 50;
-  g.beginPath(); g.moveTo(20, 236); g.bezierCurveTo(26, 290, 60, 330, 120, 420); g.stroke();
-  g.strokeStyle = '#1f6b34';
-  g.lineWidth = 44;
-  g.stroke();
-  g.strokeStyle = 'rgba(140,220,150,0.35)';
-  g.lineWidth = 9;
-  g.beginPath(); g.moveTo(8, 236); g.bezierCurveTo(14, 290, 46, 330, 104, 420); g.stroke();
-  g.strokeStyle = 'rgba(0,0,0,0.25)';
-  g.lineWidth = 1.5;
-  for (let i = 0; i < 9; i++) { const y = 250 + i * 20, x = 22 + i * i * 1.25; g.beginPath(); g.moveTo(x - 22, y + 4); g.lineTo(x + 22, y - 6); g.stroke(); }
-  g.restore();
+  // hose trailing back toward the operator
+  paintHose(g, look.hose);
 
   // quick-connect: orange collar, grey ferrule
   g.save();
   g.translate(18, 196);
   g.rotate(-0.06);
   tube(g, 26, 25, 52, 27, GREY, 3);
-  tube(g, -22, 28, 30, 31, ORANGE, 5);
-  g.strokeStyle = 'rgba(90,30,0,0.55)';
+  tube(g, -22, 28, 30, 31, ACC, 5);
+  g.strokeStyle = isStock(look.accent) ? 'rgba(90,30,0,0.55)' : 'rgba(0,0,0,0.4)';
   g.lineWidth = 2;
   for (let k = -22; k <= 24; k += 7.5) { g.beginPath(); g.moveTo(k, -18); g.lineTo(k * 1.07, 26); g.stroke(); }
   g.fillStyle = 'rgba(255,255,255,0.25)';
@@ -73,7 +248,7 @@ export function paintNozzle(scale: number, pressed: boolean): HTMLCanvasElement 
   g.restore();
 
   // pistol grip, foreshortened toward the viewer: dark rubber overmould (mostly under the hand)
-  tube(g, 44, 30, 190, 33, DARK, 12);
+  paintGrip(g, look.grip);
 
   // barrel, foreshortened: narrower at the far end
   g.save();
@@ -81,9 +256,9 @@ export function paintNozzle(scale: number, pressed: boolean): HTMLCanvasElement 
   g.shadowBlur = 14 * scale;
   g.shadowOffsetX = 6 * scale;
   g.shadowOffsetY = 10 * scale;
-  tube(g, -130, 22, 30, 33, GREY, 8);
+  tube(g, -130, 22, 30, 33, BODY, 8);
   g.restore();
-  tube(g, -130, 22, 30, 33, GREY, 8);
+  tube(g, -130, 22, 30, 33, BODY, 8);
   // moulded top rib and parting seam
   g.fillStyle = 'rgba(255,255,255,0.20)';
   g.beginPath(); g.moveTo(-9, -126); g.lineTo(-3, -126); g.lineTo(-6, 16); g.lineTo(-16, 16); g.closePath(); g.fill();
@@ -96,11 +271,12 @@ export function paintNozzle(scale: number, pressed: boolean): HTMLCanvasElement 
   g.beginPath(); g.roundRect(-13, -92, 20, 36, 5); g.stroke();
   g.strokeStyle = 'rgba(255,255,255,0.3)';
   g.beginPath(); g.roundRect(-12.2, -91, 20, 36, 5); g.stroke();
+  paintDecal(g, look.decal);
 
   // rear housing: rounded grey shell with a dark rubber saddle either side
-  g.fillStyle = lin(g, -37, 0, 37, 0, GREY);
+  g.fillStyle = lin(g, -37, 0, 37, 0, BODY);
   g.beginPath(); g.roundRect(-37, -4, 74, 86, [22, 22, 30, 30]); g.fill();
-  g.fillStyle = lin(g, -37, 0, 37, 0, DARK);
+  g.fillStyle = lin(g, -37, 0, 37, 0, isStock(look.grip) ? DARK : lit(look.grip.c, look.grip.style === 'leather' ? 'satin' : 'matte'));
   g.beginPath(); g.moveTo(-37, 30); g.quadraticCurveTo(-20, 36, -19, 82); g.lineTo(-30, 80); g.quadraticCurveTo(-37, 70, -37, 54); g.closePath(); g.fill();
   g.beginPath(); g.moveTo(37, 30); g.quadraticCurveTo(20, 36, 19, 82); g.lineTo(30, 80); g.quadraticCurveTo(37, 70, 37, 54); g.closePath(); g.fill();
   g.strokeStyle = 'rgba(255,255,255,0.28)';
@@ -108,24 +284,16 @@ export function paintNozzle(scale: number, pressed: boolean): HTMLCanvasElement 
   g.beginPath(); g.moveTo(-22, 2); g.quadraticCurveTo(-27, 12, -27, 28); g.stroke();
 
   // orange adjusting ring behind the head
-  tube(g, -154, 24.5, -128, 25.5, ORANGE, 3);
-  g.strokeStyle = 'rgba(90,30,0,0.5)';
+  tube(g, -154, 24.5, -128, 25.5, ACC, 3);
+  g.strokeStyle = isStock(look.accent) ? 'rgba(90,30,0,0.5)' : 'rgba(0,0,0,0.35)';
   g.lineWidth = 1.6;
   for (let k = -22; k <= 22; k += 6.3) { g.beginPath(); g.moveTo(k * 0.97, -152); g.lineTo(k, -130); g.stroke(); }
   g.fillStyle = 'rgba(255,255,255,0.3)';
   g.fillRect(-24, -153, 48, 1.6);
 
   // pattern head: black knurled bezel with an orange index mark
-  tube(g, -200, 25, -152, 28, DARK, 6);
-  g.strokeStyle = 'rgba(0,0,0,0.6)';
-  g.lineWidth = 1.6;
-  for (let k = -24; k <= 24; k += 4.4) {
-    g.beginPath(); g.moveTo(k * 0.9, -196); g.lineTo(k, -156); g.stroke();
-  }
-  g.strokeStyle = 'rgba(255,255,255,0.14)';
-  g.lineWidth = 0.8;
-  for (let k = -22; k <= 6; k += 4.4) { g.beginPath(); g.moveTo(k * 0.9 + 1.4, -196); g.lineTo(k + 1.4, -156); g.stroke(); }
-  g.fillStyle = '#ff7a12';
+  paintHead(g, look.head);
+  g.fillStyle = isStock(look.accent) ? '#ff7a12' : look.accent.c;
   g.beginPath(); g.roundRect(-3.5, -176, 7, 15, 2); g.fill();
   // front lip
   g.fillStyle = lin(g, -25, 0, 25, 0, [[0, '#1a1b1d'], [0.35, '#6c7075'], [0.5, '#4a4d51'], [1, '#0b0c0d']]);
@@ -138,15 +306,16 @@ export function paintNozzle(scale: number, pressed: boolean): HTMLCanvasElement 
   g.translate(2, pressed ? 44 : 38);
   g.fillStyle = 'rgba(0,0,0,0.4)';
   g.beginPath(); g.roundRect(-13, -15, 30, 56, 10); g.fill();
-  g.fillStyle = lin(g, -15, 0, 15, 0, pressed ? [[0, '#7a2a00'], [0.3, '#e86000'], [0.6, '#d85600'], [1, '#6a2400']] : ORANGE);
+  g.fillStyle = lin(g, -15, 0, 15, 0, accentStops(look.accent, pressed));
   g.beginPath(); g.roundRect(-15, -18, 30, 56, 10); g.fill();
-  g.strokeStyle = 'rgba(255,225,190,0.6)';
+  g.strokeStyle = isStock(look.accent) ? 'rgba(255,225,190,0.6)' : 'rgba(255,255,255,0.4)';
   g.lineWidth = 1.6;
   g.beginPath(); g.moveTo(-7, -11); g.quadraticCurveTo(-9, 6, -8, 28); g.stroke();
-  g.strokeStyle = 'rgba(90,30,0,0.45)';
+  g.strokeStyle = isStock(look.accent) ? 'rgba(90,30,0,0.45)' : 'rgba(0,0,0,0.35)';
   g.lineWidth = 1.4;
   for (const y of [-4, 3, 10, 17, 24]) { g.beginPath(); g.moveTo(-2, y); g.lineTo(10, y); g.stroke(); }
   g.restore();
+  if (!hand) { g.restore(); return; }
 
   // bare hand: palm and thumb on the left, fingers wrapped round the grip on the right
   g.save();
@@ -229,5 +398,5 @@ export function paintNozzle(scale: number, pressed: boolean): HTMLCanvasElement 
   g.strokeStyle = 'rgba(0,0,0,0.5)';
   g.lineWidth = 1.5;
   g.beginPath(); g.moveTo(-84, 286); g.quadraticCurveTo(-24, 302, 39, 284); g.stroke();
-  return c;
+  g.restore();
 }

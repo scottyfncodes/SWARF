@@ -26,6 +26,25 @@ export const PATTERNS: Pattern[] = [
   { name: 'MIST', power: 0.05, reach: 520, gpm: 0.8, push: 0, a0: 40, as: 0.2, b0: 40, bs: 0.2 },
 ];
 
+/**
+ * Equipment fitted for the shift (see progress.ts). Every field is a multiplier
+ * on stock behaviour except flush, which is seconds; STOCK leaves the physics
+ * exactly as it was.
+ */
+export interface Kit {
+  power: number; // impact of every pattern
+  reach: number; // distance before the stream loses its punch
+  gpm: number; // water drawn
+  fan: number; // width of the FLAT fan
+  push: number; // how hard the impact shoves standing water and debris
+  bite: number; // pressure needed to break paste loose (lower strips more easily)
+  rinse: number; // film rinse rate
+  jetRange: number; // range at which JET still lifts rust
+  drain: number; // debris the drain hose takes before it clogs
+  flush: number; // seconds of SHOWER on the outlet to clear a clog
+}
+export const STOCK: Kit = { power: 1, reach: 1, gpm: 1, fan: 1, push: 1, bite: 1, rinse: 1, jetRange: 1, drain: 1, flush: 1.5 };
+
 export interface SprayInput {
   on: boolean;
   tx: number; ty: number; // where the water lands
@@ -43,7 +62,8 @@ export interface SprayHit {
   water: number; gunk: number; motor: number; blocked: number;
 }
 
-export const WAX = 0, PTEX = 1;
+/** GRIT: loose abrasive crumbs that float. CURL: steel burr slivers that snag. */
+export const GRIT = 0, CURL = 1;
 export interface Debris {
   kind: number;
   x: number; y: number; vx: number; vy: number;
@@ -74,6 +94,9 @@ export const dirtWeight = (g: number) => (g <= DIRT_LO ? 0 : g >= DIRT_LO + DIRT
 export class Sim {
   L: Layout;
   shift: Shift;
+  kit: Kit;
+  /** highest motor moisture reached and drain clogs this shift (for safe-operation scoring) */
+  peakMoisture = 0; clogCount = 0;
   w: Float32Array; sed: Float32Array; wet: Float32Array;
   vx: Float32Array; vy: Float32Array; flux: Float32Array;
   private dw: Float32Array; private ds: Float32Array; private ax: Float32Array; private ay: Float32Array;
@@ -102,8 +125,9 @@ export class Sim {
   private hoseCell: number;
   private outletCell = ((OUTLET.y / CELL) | 0) * GW + ((OUTLET.x / CELL) | 0);
 
-  constructor(shift: Shift) {
+  constructor(shift: Shift, kit: Kit = STOCK) {
     this.shift = shift;
+    this.kit = kit;
     const L = (this.L = buildLayout(!!shift.deep));
     const g = GW * GH, f = FW * FH, d = DN * DN;
     this.w = new Float32Array(g); this.sed = new Float32Array(g); this.wet = new Float32Array(g);
@@ -213,21 +237,21 @@ export class Sim {
         const pv = (smear + (z === DZ.Rim ? 0.12 : 0) - (0.78 - 0.3 * t)) * 6;
         if (pv > 0) this.dPaste[k] = Math.min(1, pv) * (0.35 + 0.45 * t);
       }
-    // wax shavings around the carriage
-    const nWax = Math.round(shift.wax * (14 + 70 * t));
-    for (let n = 0, tries = 0; n < nWax && tries < 4000; tries++) {
+    // abrasive grit and dried swarf crumbs shed around the carriage
+    const nGrit = Math.round(shift.grit * (14 + 70 * t));
+    for (let n = 0, tries = 0; n < nGrit && tries < 4000; tries++) {
       const a = R() * 6.283, d = Math.sqrt(-2 * Math.log(1 - R() * 0.98)) * 62;
       const x = 606 + Math.cos(a) * d * 1.1, y = 650 + Math.sin(a) * d;
       if (floorDepth(x, y, L.deep) < 4) continue;
       const i = ((y / FC) | 0) * FW + ((x / FC) | 0);
       if (L.disc[i] || L.up[i] === Up.Guard || L.mat[i] === Mat.Motor) continue;
       const upper = L.up[i] === Up.Block;
-      this.debris.push({ kind: WAX, x, y, vx: 0, vy: 0, rot: R() * 6.283, spin: 0, seed: R(), size: 0.7 + R() * 0.7, stuck: true, zone: upper ? Zone.Carriage : L.zone[i] || Zone.Floor, upper, alive: true });
+      this.debris.push({ kind: GRIT, x, y, vx: 0, vy: 0, rot: R() * 6.283, spin: 0, seed: R(), size: 0.7 + R() * 0.7, stuck: true, zone: upper ? Zone.Carriage : L.zone[i] || Zone.Floor, upper, alive: true });
       n++;
     }
-    // p-tex ribbons snagged on the rods and the pulley
-    const nPtex = Math.round(shift.ptex * (3 + 11 * t));
-    for (let n = 0; n < nPtex; n++) {
+    // steel burr curls thrown off the edges, snagged on the rods and the pulley
+    const nCurl = Math.round(shift.curls * (3 + 11 * t));
+    for (let n = 0; n < nCurl; n++) {
       let x: number, y: number, zone: number;
       if (R() < 0.6) {
         const tt = 40 + R() * (ROD_LEN - 80), side = R() < 0.5 ? -1 : 1;
@@ -240,7 +264,7 @@ export class Sim {
         y = PULLEY.y + Math.sin(a) * r;
         zone = Zone.Pulley;
       }
-      this.debris.push({ kind: PTEX, x, y, vx: 0, vy: 0, rot: R() * 6.283, spin: 0, seed: R(), size: 0.8 + R() * 0.6, stuck: true, zone, upper: zone === Zone.Rods, alive: true });
+      this.debris.push({ kind: CURL, x, y, vx: 0, vy: 0, rot: R() * 6.283, spin: 0, seed: R(), size: 0.8 + R() * 0.6, stuck: true, zone, upper: zone === Zone.Rods, alive: true });
     }
   }
 
@@ -250,23 +274,23 @@ export class Sim {
     hit.on = s.on;
     hit.gunk = hit.motor = hit.blocked = hit.steel = hit.paint = hit.rubber = hit.concrete = hit.water = 0;
     if (!s.on) return;
-    const P = PATTERNS[s.pattern];
+    const P = PATTERNS[s.pattern], K = this.kit;
     let dx = s.tx - s.nx, dy = s.ty - s.ny;
     const dh = Math.hypot(dx, dy) || 1;
     dx /= dh; dy /= dh;
     const d3 = Math.hypot(dh, s.hn), elev = Math.atan2(s.hn, dh);
-    const q = d3 / P.reach, fall = 1 / (1 + q * q * q);
-    const a = (P.a0 + P.as * d3) / Math.max(Math.sin(elev), 0.45), b = P.b0 + P.bs * d3;
-    const pr = s.pressure ?? 1, gpm = P.gpm * pr;
-    const strength = P.power * fall * pr;
+    const q = d3 / (P.reach * K.reach), fall = 1 / (1 + q * q * q);
+    const a = (P.a0 + P.as * d3) / Math.max(Math.sin(elev), 0.45), b = (P.b0 + P.bs * d3) * (s.pattern === FLAT ? K.fan : 1);
+    const pr = s.pressure ?? 1, gpm = P.gpm * pr * K.gpm;
+    const strength = P.power * fall * pr * K.power;
     hit.a = a; hit.b = b; hit.ux = dx; hit.uy = dy; hit.d3 = d3; hit.elev = elev; hit.strength = strength;
     const soft = s.pattern >= SHOWER;
     const sumProf = (Math.PI * a * b) / (FC * FC) * (soft ? 0.775 : 0.5);
     const wadd = (gpm * VOL * dt) / sumProf;
     this.gallons += (gpm * dt) / 60;
-    const filmRate = FILM_RATE * (s.pattern === MIST ? 3.5 : 1) * dt, pasteRate = PASTE_RATE * dt;
+    const filmRate = FILM_RATE * (s.pattern === MIST ? 3.5 : 1) * K.rinse * dt, pasteRate = PASTE_RATE * dt;
     const jet = s.pattern === JET;
-    const rustOK = jet && d3 < RUST_RANGE, holeOK = jet && elev > ELEV_HOLE;
+    const rustOK = jet && d3 < RUST_RANGE * K.jetRange, holeOK = jet && elev > ELEV_HOLE;
     const pulleyOK = elev > ELEV_PULLEY, underOK = dy < -0.2 && s.pattern <= FLAT;
     const col = this.colP;
     let colHit = false;
@@ -293,7 +317,7 @@ export class Sim {
         w[gi] += wadd * prof;
         const u = L.up[i];
         if (u === Up.Guard) continue;
-        const thr = 0.1 + 0.22 * adh[i];
+        const thr = (0.1 + 0.22 * adh[i]) * K.bite;
         let rem = 0;
         if (u !== Up.None) {
           const pv = uPaste[i];
@@ -337,7 +361,7 @@ export class Sim {
         col[c] = 0;
         const fx = CX0F + c;
         for (let fy = CY1F - 1, k = 0; fy >= CY0F; fy--, k++) {
-          const i = fy * FW + fx, p = p0 * (1 - (k / (CY1F - CY0F)) * 0.62), thr = 0.1 + 0.22 * adh[i];
+          const i = fy * FW + fx, p = p0 * (1 - (k / (CY1F - CY0F)) * 0.62), thr = (0.1 + 0.22 * adh[i]) * K.bite;
           let rem = 0;
           const pv = paste[i];
           if (pv > 0 && p > thr) { const d = Math.min(pv, (p - thr) * pasteRate); paste[i] = pv - d; rem += d * 0.5; }
@@ -361,7 +385,7 @@ export class Sim {
 
     // the impact shoves standing water (and what it carries) outward
     if (P.push > 0) {
-      const h = L.h, k60 = Math.min(1, dt * 60) * 0.5 * P.push;
+      const h = L.h, k60 = Math.min(1, dt * 60) * 0.5 * P.push * K.push;
       const gx0 = Math.max(2, ((s.tx - R) / CELL) | 0), gx1 = Math.min(GW - 3, ((s.tx + R) / CELL) | 0);
       const gy0 = Math.max(2, ((s.ty - R) / CELL) | 0), gy1 = Math.min(GH - 3, ((s.ty + R) / CELL) | 0);
       for (let gy = gy0; gy <= gy1; gy++)
@@ -392,14 +416,14 @@ export class Sim {
       if (r2 >= 1) continue;
       const p = strength * (1 - r2);
       if (d.stuck) {
-        if (d.kind === WAX ? p > 0.07 : jet && p > 0.42) {
+        if (d.kind === GRIT ? p > 0.07 : jet && p > 0.42) {
           d.stuck = false; d.upper = false;
           d.spin = (d.seed - 0.5) * 14;
-          if (d.kind === PTEX) this.events.push('knock');
+          if (d.kind === CURL) this.events.push('knock');
         } else continue;
       }
       const len = Math.hypot(px, py) || 1;
-      const f = (P.push * 520 + p * 380) * (1 - r2) * dt * (d.kind === WAX ? 1.5 : 1);
+      const f = (P.push * K.push * 520 + p * 380) * (1 - r2) * dt * (d.kind === GRIT ? 1.5 : 1);
       d.vx += ((px / len) * 0.7 + dx * 0.5) * f;
       d.vy += ((py / len) * 0.7 + dy * 0.5) * f;
     }
@@ -536,8 +560,8 @@ export class Sim {
     this.drainMurk += (clamp(take > 0 ? (sedOut / take) * 1.2 : 0) - this.drainMurk) * k;
     w[this.hoseCell] += take; // the hose empties over the floor drain
     this.drainLoad = this.drainLoad * Math.exp(-dt / 4) + sedOut * 0.0045;
-    if (!this.clogged && this.drainLoad > this.shift.clogLimit) {
-      this.clogged = true; this.flush = 0; this.events.push('clog');
+    if (!this.clogged && this.drainLoad > this.shift.clogLimit * this.kit.drain) {
+      this.clogged = true; this.flush = 0; this.clogCount++; this.events.push('clog');
     }
     let fd = 0;
     for (const i of this.fdrainCells) { const m = w[i] * Math.min(1, dt * 7); fd += m; w[i] -= m; sed[i] *= 1 - Math.min(1, dt * 7); }
@@ -552,9 +576,9 @@ export class Sim {
     for (const d of this.debris) {
       if (!d.alive || d.stuck) continue;
       const gx = (d.x / CELL) | 0, gy = (d.y / CELL) | 0, gi = gy * GW + gx;
-      const wi = w[gi], need = d.kind === WAX ? 0.022 : 0.05;
+      const wi = w[gi], need = d.kind === GRIT ? 0.022 : 0.05;
       if (wi > need) {
-        const c = Math.min(1, dt * (d.kind === WAX ? 9 : 5));
+        const c = Math.min(1, dt * (d.kind === GRIT ? 9 : 5));
         d.vx += (clamp(vx[gi], -2.5, 2.5) * CELL * 60 - d.vx) * c;
         d.vy += (clamp(vy[gi], -2.5, 2.5) * CELL * 60 - d.vy) * c;
       } else {
@@ -574,7 +598,7 @@ export class Sim {
       if (od < OUTLET.r + 2) {
         d.alive = false;
         this.packets.push({ s: 0, kind: d.kind, size: d.size });
-        this.drainLoad += d.kind === WAX ? 0.05 : 0.17;
+        this.drainLoad += d.kind === GRIT ? 0.05 : 0.17;
         this.events.push('gulp');
       } else if (od < 60 && wi > need) {
         d.vx += ((OUTLET.x - d.x) / od) * 260 * dt * this.drainFlow;
@@ -611,11 +635,12 @@ export class Sim {
     if (this.clogged) {
       const over = s.on && s.pattern === SHOWER && Math.hypot(s.tx - OUTLET.x, s.ty - OUTLET.y) < this.hit.b * 0.8;
       this.flush = over ? this.flush + dt : Math.max(0, this.flush - dt * 0.5);
-      if (this.flush > 1.5) {
+      if (this.flush > this.kit.flush) {
         this.clogged = false; this.drainLoad = 0.15; this.flush = 0; this.events.push('unclog');
       }
     }
     if (!s.on || this.hit.motor <= 0) this.moisture = Math.max(0, this.moisture - dt * 0.02);
+    if (this.moisture > this.peakMoisture) this.peakMoisture = this.moisture;
     if (this.moisture >= 1 && !this.tripped) { this.tripped = true; this.events.push('trip'); }
     this.frame++;
     this.scanStats(FH / 10);
@@ -656,7 +681,7 @@ export class Sim {
       const zz = L.dhid[k] ? Zone.Hidden : Zone.Disc;
       cells[zz]++; dirty[zz] += this.discDirt(k);
     }
-    for (const d of this.debris) if (d.alive && d.zone) dirty[d.zone] += d.kind === WAX ? 14 : 46;
+    for (const d of this.debris) if (d.alive && d.zone) dirty[d.zone] += d.kind === GRIT ? 14 : 46;
     let allD = 0, allC = 0;
     const was = this.zonePct;
     const pct = [0, 0, 0, 0, 0, 0, 0];
@@ -690,7 +715,7 @@ export class Sim {
       }
     for (const d of this.debris) {
       if (!d.alive || !d.zone) continue;
-      const r = d.kind === WAX ? 3 : 5, cx = (d.x / FC) | 0, cy = (d.y / FC) | 0;
+      const r = d.kind === GRIT ? 3 : 5, cx = (d.x / FC) | 0, cy = (d.y / FC) | 0;
       for (let y = -r; y <= r; y++)
         for (let x = -r; x <= r; x++)
           if (x * x + y * y <= r * r) {
