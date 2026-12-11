@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SaveData, currentShift, loadSave, recordBest, storeSave, unlocked } from '../src/save';
+import { currentShift, freshSave, loadSave, recordBest, storeSave, unlocked } from '../src/save';
 import { OUTLET, CARR, FC, FW, Zone } from '../src/geom';
 import { FLAT, JET, Sim } from '../src/sim';
 import { SHIFTS } from '../src/shifts';
@@ -20,7 +20,7 @@ describe('save', () => {
   });
 
   it('keeps the best grade and unlocks the next shift at CLEAN', () => {
-    const d: SaveData = { best: {}, muted: false, seenHelp: false };
+    const d = freshSave();
     recordBest(d, 1, { g: 1, gal: 5, min: 10 });
     expect(unlocked(d, 1)).toBe(false);
     recordBest(d, 1, { g: 2, gal: 7, min: 10 });

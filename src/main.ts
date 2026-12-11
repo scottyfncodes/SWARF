@@ -4,8 +4,10 @@ import { AudioEngine } from './audio';
 import { H, NOZZLE_HOME, W, ZONE_NAMES } from './geom';
 import { NOZ } from './nozzle';
 import { Inspect, NozzleState, Renderer } from './render';
-import { currentShift, loadSave, recordBest, storeSave, unlocked } from './save';
-import { GRADES, Report, SHIFTS, UNLOCK_GRADE, clockText, gradeOf } from './shifts';
+import { Challenge, Loadout, challenge, checkMilestones, loadout, lookOf, settle } from './progress';
+import { currentShift, loadSave, storeSave } from './save';
+import { closeSheets, fillCard, initScreens, openBench, openCareer, openLog, wallet } from './screens';
+import { Report, SHIFTS, clockText } from './shifts';
 import { FLAT, PATTERNS, Sim, SprayInput } from './sim';
 import { clamp, lerp } from './util';
 
@@ -32,6 +34,10 @@ let inspect: Inspect | null = null;
 let insDirt: Float32Array | null = null, insTick = 0;
 let report: Report | null = null;
 let showPct = false;
+/** the optional challenge this shift runs under, and the equipment fitted for it */
+let activeCh: Challenge | null = null;
+let kit: Loadout = loadout(save);
+let rakeCd = 0, dry = false;
 
 // aim and nozzle
 const aim = { x: 420, y: 620, px: 420, py: 620, speed: 0, down: false, pressure: 1, touch: false };
@@ -42,18 +48,22 @@ const spray: SprayInput = { on: false, tx: 0, ty: 0, nx: 0, ny: 0, hn: 300, patt
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* unsupported */ } };
 
 // ------------------------------------------------------------------------- UI
-const hud = $('hud'), titleUi = $('titleUi'), menu = $('menu'), logEl = $('log'), card = $('card');
+const hud = $('hud'), titleUi = $('titleUi'), menu = $('menu'), card = $('card');
 const clockEl = $('clock'), galEl = $('gal'), moistEl = $('moist'), moistBar = moistEl.querySelector('b') as HTMLElement;
 const statusEl = $('status'), pctEl = $('pct'), introEl = $('intro'), toastEl = $('toast');
 let introTimer = 0, toastTimer = 0;
-const last = { clock: '', gal: '', pct: '', moist: -1, status: '' };
+const last = { clock: '', gal: '', pct: '', moist: -1, status: '', zones: '' };
+const zoneBar = $('zoneBar'), lampBtn = $<HTMLButtonElement>('lamp'), lampRing = $('lampRing'), chalEl = $('chal');
+const ZONE_SHORT = ['', 'DISC', 'CARR', 'RODS', 'PULL', 'FLOOR', 'HIDDEN'];
 
-function setPattern(p: number, click = true) {
+function setPattern(p: number, click = true, dir = 1) {
   pattern = ((p % 4) + 4) % 4;
+  // a seized pattern is skipped on the dial
+  if (activeCh?.lockout === pattern && mode !== 'title') pattern = (((pattern + dir) % 4) + 4) % 4;
   $('dialName').textContent = PATTERNS[pattern].name;
   ($('dialKnob') as unknown as SVGGElement).style.transform = `rotate(${-135 + pattern * 90}deg)`;
   const marks = $('dialMarks').children;
-  for (let i = 0; i < marks.length; i++) (marks[i] as SVGGElement).style.opacity = i === pattern ? '1' : '0.45';
+  for (let i = 0; i < marks.length; i++) (marks[i] as SVGGElement).style.opacity = i === pattern ? '1' : activeCh?.lockout === i ? '0.12' : '0.45';
   if (click) { audio.dial(); buzz(8); }
 }
 
@@ -72,6 +82,13 @@ function showIntro() {
   const sm = document.createElement('small');
   sm.textContent = `SHIFT ${s.id} OF ${SHIFTS.length}`;
   introEl.append(sm, document.createTextNode(s.log));
+  if (activeCh) {
+    const c = document.createElement('strong');
+    c.textContent = `CHALLENGE · ${activeCh.name} ×${activeCh.mult.toFixed(2)}`;
+    const b = document.createElement('em');
+    b.textContent = activeCh.brief;
+    introEl.append(c, b);
+  }
   if (!save.seenHelp) {
     const em = document.createElement('em');
     em.textContent = aim.touch ? 'KEEP BOTH THUMBS BELOW THE MACHINE. RIGHT: DRAG TO AIM. LEFT: PRESSURE BAR TO SPRAY. HOLD THE AIM STILL TO MOVE IN CLOSE.' : 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
@@ -84,56 +101,13 @@ function showIntro() {
   introTimer = window.setTimeout(() => { introEl.classList.add('out'); introTimer = window.setTimeout(() => (introEl.hidden = true), 500); }, save.seenHelp ? 4200 : 8000);
 }
 
-function buildLog() {
-  const list = $('logList');
-  list.innerHTML = '';
-  SHIFTS.forEach((s, i) => {
-    const li = document.createElement('li'), b = document.createElement('button');
-    const open = unlocked(save, i), best = save.best[s.id];
-    b.disabled = !open;
-    const n = document.createElement('span'); n.className = 'n'; n.textContent = String(s.id);
-    const t = document.createElement('span'); t.textContent = s.log;
-    const g = document.createElement('span'); g.className = 'g' + (best && best.g >= UNLOCK_GRADE ? ' ok' : '');
-    g.textContent = best ? GRADES[best.g] : open ? 'OPEN' : 'LOCKED';
-    b.append(n, t, g);
-    b.onclick = () => { audio.start(); audio.ui(); logEl.hidden = true; menu.hidden = true; paused = false; go(i); };
-    li.append(b);
-    list.append(li);
-  });
-}
-
 function showCard() {
-  const s = SHIFTS[shiftIdx], r = report!;
-  const g = gradeOf(r, s);
-  $('cardShift').textContent = `SHIFT ${s.id}. ${s.log}`;
-  const ge = $('cardGrade');
-  ge.textContent = r.tripped ? 'TRIPPED THE BREAKER' : GRADES[g];
-  ge.className = 'g' + g;
-  const zl = $('cardZones');
-  zl.innerHTML = '';
-  zl.hidden = r.tripped;
-  if (!r.tripped)
-    for (let z = 1; z <= 6; z++) {
-      const li = document.createElement('li'), b = document.createElement('b');
-      const v = Math.floor(r.zones[z] + 0.05);
-      li.textContent = ZONE_NAMES[z];
-      b.textContent = v + '%';
-      li.className = v >= 100 ? 'full' : v < 90 ? 'miss' : '';
-      li.append(b);
-      zl.append(li);
-    }
-  const over = r.minutes - 20;
-  $('cardStats').textContent = `WATER ${r.gallons.toFixed(1)} GAL (PAR ${s.parGal.toFixed(1)})   CLOCK ${clockText(r.minutes)}`;
-  const note = $('cardNote');
-  note.textContent = r.tripped ? 'Water in the motor housing. Shift over.' : over > 0.5 ? `Store closed at 9:00. Out at ${clockText(r.minutes)}. Manager noted it.` : over < -3 ? `Done ${Math.floor(-over)} min before close.` : '';
-  note.style.color = over > 0.5 || r.tripped ? '' : 'var(--dim)';
-  if (!r.tripped) { recordBest(save, s.id, { g, gal: r.gallons, min: r.minutes }); save.seenHelp = true; storeSave(save); }
-  const next = card.querySelector('[data-act=next]') as HTMLButtonElement;
-  next.hidden = shiftIdx >= SHIFTS.length - 1;
-  next.disabled = !unlocked(save, shiftIdx + 1);
-  next.classList.toggle('primary', !next.disabled);
-  card.hidden = false;
-  audio.stamp(r.tripped ? 0 : g);
+  const r = report!;
+  const o = settle(save, shiftIdx, r, activeCh?.id ?? null);
+  storeSave(save);
+  fillCard(o, r, shiftIdx);
+  wallet();
+  audio.stamp(r.tripped ? 0 : o.score.grade);
   buzz(r.tripped ? [40, 60, 40] : 25);
   mode = 'result';
 }
@@ -146,7 +120,14 @@ function syncChrome() {
   $('jogs').hidden = mode !== 'play' || !aim.touch;
   if (mode !== 'play') aim.down = false;
   titleUi.hidden = mode !== 'title';
-  $('logBtn').hidden = currentShift(save) === 0 && !save.best[1];
+  // a brand-new operator goes straight to the machine; the shop opens after the first shift
+  const seasoned = save.career.plays > 0 || currentShift(save) > 0 || !!save.best[1];
+  $('nav').hidden = !seasoned;
+  $('wallet').hidden = mode !== 'title' || !seasoned;
+  zoneBar.hidden = !(mode === 'play' && kit.light >= 1);
+  lampBtn.hidden = !(mode === 'play' && kit.light >= 2);
+  chalEl.hidden = !(activeCh && (mode === 'play' || mode === 'inspect'));
+  hud.classList.toggle('zones', !zoneBar.hidden);
   $('tap').textContent = `SHIFT ${SHIFTS[shiftIdx].id} OF ${SHIFTS.length}  ·  TAP TO LIFT THE LID`;
   if (mode !== 'result') card.hidden = true;
 }
@@ -160,15 +141,22 @@ function loadShift(i: number) {
     art.base.dataset.deep = String(!!s.deep);
     R.setArt(art);
   }
-  sim = new Sim(s);
-  report = null; inspect = null; blackout = 0; showPct = false; reach = 0;
-  last.clock = last.gal = last.pct = last.status = ''; last.moist = -1;
+  kit = loadout(save);
+  sim = new Sim(s, kit.sim);
+  report = null; inspect = null; blackout = 0; showPct = false; reach = 0; rakeCd = 0; dry = false;
+  R.rakeT = Infinity;
+  last.clock = last.gal = last.pct = last.status = last.zones = ''; last.moist = -1;
+  chalEl.textContent = activeCh ? activeCh.name : '';
+  if (activeCh?.lockout === pattern) setPattern(pattern + 1, false);
+  else setPattern(pattern, false);
   moistEl.hidden = statusEl.hidden = pctEl.hidden = true;
   audio.setPower(true);
 }
 
 /** Start (or switch to) a shift: the lid comes down if it is up, then lifts on the new mess. */
-function go(i: number) {
+function go(i: number, ch: string | null = null) {
+  activeCh = challenge(ch);
+  closeSheets();
   if (mode === 'title') { loadShift(i); mode = 'opening'; audio.lid(true); showIntro(); }
   else { pendingShift = i; mode = 'closing'; audio.lid(false); }
   syncChrome();
@@ -177,13 +165,17 @@ function go(i: number) {
 function finish() {
   if (mode !== 'play' || !sim) return;
   sim.computeStats();
-  report = { zones: sim.zonePct.slice(), gallons: sim.gallons, minutes: sim.elapsed / sim.shift.secPerMin, tripped: false };
+  report = makeReport(sim, false);
   insDirt = sim.dirtField();
   R.prepareInspection(sim);
   inspect = { t: 0, beamX: 390, beamY: 240, dark: 0, found: 0 };
   mode = 'inspect';
   audio.flashlight();
   syncChrome();
+}
+
+function makeReport(s: Sim, tripped: boolean): Report {
+  return { zones: s.zonePct.slice(), gallons: s.gallons, minutes: s.elapsed / s.shift.secPerMin, tripped, peakMoisture: s.peakMoisture, clogs: s.clogCount };
 }
 
 function handleEvents(s: Sim) {
@@ -203,8 +195,27 @@ function handleEvents(s: Sim) {
 function updateHud(s: Sim) {
   const min = s.elapsed / s.shift.secPerMin, c = clockText(min);
   if (c !== last.clock) { clockEl.textContent = last.clock = c; clockEl.classList.toggle('late', min >= 20); }
-  const g = s.gallons.toFixed(1);
-  if (g !== last.gal) { last.gal = g; galEl.firstChild!.textContent = g + ' '; }
+  const cap = activeCh?.ration ? activeCh.ration * s.shift.parGal : 0;
+  const g = s.gallons.toFixed(1) + (cap ? `/${cap.toFixed(1)}` : '');
+  if (g !== last.gal) { last.gal = g; galEl.firstChild!.textContent = g + ' '; galEl.classList.toggle('low', !!cap && s.gallons > cap * 0.8); }
+  if (cap && !dry && s.gallons >= cap) { dry = true; toast('SUPPLY SHUT OFF', true, 2600); audio.clog(); buzz([30, 40, 30]); }
+  if (kit.light >= 1) {
+    const z = s.zonePct.map((v) => Math.floor(v + 0.05)).join(',');
+    if (z !== last.zones) {
+      last.zones = z;
+      zoneBar.innerHTML = '';
+      for (let k = 1; k <= 6; k++) {
+        const v = Math.floor(s.zonePct[k] + 0.05), li = document.createElement('li'), b = document.createElement('b');
+        li.textContent = ZONE_SHORT[k]; b.textContent = String(v);
+        li.className = v >= 100 ? 'full' : k === 6 ? 'opt' : '';
+        li.append(b); zoneBar.append(li);
+      }
+    }
+  }
+  if (kit.light >= 2) {
+    lampBtn.disabled = rakeCd > 0;
+    lampRing.style.setProperty('--p', String(1 - rakeCd / RAKE_CD));
+  }
   const m = Math.round(s.moisture * 100);
   if (m !== last.moist) {
     last.moist = m;
@@ -220,15 +231,24 @@ function updateHud(s: Sim) {
   }
 }
 
+const RAKE_CD = 20;
+function rake() {
+  if (mode !== 'play' || !sim || paused || kit.light < 2 || rakeCd > 0) return;
+  sim.computeStats();
+  R.startRake(sim);
+  rakeCd = RAKE_CD;
+  audio.flashlight();
+}
+
 function updateNozzle(dt: number, active: boolean) {
   const sp = Math.hypot(aim.x - aim.px, aim.y - aim.py) / Math.max(dt, 1e-3);
   aim.speed += (sp - aim.speed) * Math.min(1, dt * 10);
   aim.px = aim.x; aim.py = aim.y;
-  const firing = active && aim.down;
+  const firing = active && aim.down && !dry;
   // holding still walks the nozzle in close; sweeping backs it off
   const want = !firing ? 0 : aim.speed < 110 ? 1 : aim.speed > 300 ? 0 : -1;
-  if (want === 1) reach = Math.min(1, reach + dt / 0.75);
-  else if (want === 0) reach = Math.max(0, reach - dt / (firing ? 0.45 : 0.3));
+  if (want === 1) reach = Math.min(1, reach + dt / kit.walkIn);
+  else if (want === 0) reach = Math.max(0, reach - dt / ((firing ? 0.45 : 0.3) * kit.backOff));
   const e = reach * reach * (3 - 2 * reach);
   noz.tx += (aim.x - noz.tx) * Math.min(1, dt * 30);
   noz.ty += (aim.y - noz.ty) * Math.min(1, dt * 30);
@@ -236,7 +256,7 @@ function updateNozzle(dt: number, active: boolean) {
   const hx = NOZZLE_HOME.x, hy = NOZZLE_HOME.y;
   const dx = hx - noz.tx, dy = hy - noz.ty, dl = Math.hypot(dx, dy) || 1;
   const fx = hx - dx * 0.12, fy = hy - dy * 0.12;
-  const nearD = Math.min(dl, 236);
+  const nearD = Math.min(dl, kit.nearD);
   const nx = noz.tx + (dx / dl) * nearD, ny = noz.ty + (dy / dl) * nearD;
   const vgx = lerp(fx, nx, e), vgy = lerp(fy, ny, e);
   const va = Math.atan2(noz.ty - vgy, noz.tx - vgx), vs = lerp(1, 0.6, e);
@@ -258,7 +278,7 @@ function updateNozzle(dt: number, active: boolean) {
   noz.visible += ((active ? 1 : 0) - noz.visible) * Math.min(1, dt * 6);
   spray.on = firing;
   spray.tx = noz.tx; spray.ty = noz.ty;
-  spray.hn = lerp(300, 170, e);
+  spray.hn = lerp(300, kit.nearH, e);
   spray.pattern = pattern;
   spray.pressure = noz.pressure = aim.pressure;
   noz.reticle += ((active && aim.touch ? 1 : 0) - noz.reticle) * Math.min(1, dt * 8);
@@ -293,7 +313,7 @@ function frame(now: number) {
     const t0 = performance.now();
     sim.step(dt, spray);
     perf.sim += performance.now() - t0; perf.n++;
-    if (mode === 'play') { handleEvents(sim); updateHud(sim); } else sim.events.length = 0;
+    if (mode === 'play') { rakeCd = Math.max(0, rakeCd - dt); handleEvents(sim); updateHud(sim); } else sim.events.length = 0;
     const h = sim.hit;
     idle.spray.firing = spray.on;
     idle.spray.pattern = pattern as 0 | 1 | 2 | 3;
@@ -324,7 +344,7 @@ function frame(now: number) {
     tripT += dt;
     blackout = tripT < 1.1 ? (Math.sin(tripT * 47) * Math.sin(tripT * 31) > 0 ? 0.82 : 0.12 + tripT * 0.2) : 0.84;
     if (tripT > 2 && sim && !report) {
-      report = { zones: sim.zonePct.slice(), gallons: sim.gallons, minutes: sim.elapsed / sim.shift.secPerMin, tripped: true };
+      report = makeReport(sim, true);
       showCard();
       syncChrome();
     }
@@ -441,8 +461,9 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'q') jog(-1);
   else if (k === 'e') jog(1);
-  else if (k >= '1' && k <= '4' && mode === 'play') setPattern(+k - 1);
+  else if (k >= '1' && k <= '4' && mode === 'play') { if (activeCh?.lockout === +k - 1) toast(`${PATTERNS[+k - 1].name} IS OUT`, true); else setPattern(+k - 1); }
   else if (k === ' ' && mode === 'play') { e.preventDefault(); setPattern(pattern + 1); }
+  else if (k === 'l' && mode === 'play') rake();
   else if (k === 'escape' && mode === 'play') openMenu(!paused);
   else if (k === 'enter' && mode === 'title') { audio.start(); go(shiftIdx); }
 });
@@ -460,18 +481,23 @@ $('jogR').addEventListener('click', () => { audio.start(); jog(1); });
 $('dial').addEventListener('click', () => { audio.start(); setPattern(pattern + 1); });
 $('done').addEventListener('click', () => { audio.ui(); finish(); });
 $('menuBtn').addEventListener('click', () => { audio.start(); audio.ui(); if (mode === 'play') openMenu(true); });
-$('logBtn').addEventListener('click', () => { audio.start(); audio.ui(); buildLog(); logEl.hidden = false; });
+$('logBtn').addEventListener('click', () => { audio.start(); audio.ui(); openLog(); });
+$('benchBtn').addEventListener('click', () => { audio.start(); audio.ui(); openBench(); });
+$('careerBtn').addEventListener('click', () => { audio.start(); audio.ui(); openCareer(); });
+lampBtn.addEventListener('click', () => { audio.start(); rake(); });
 document.addEventListener('click', (e) => {
   const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
   if (!act) return;
   audio.start(); audio.ui();
   if (act === 'resume') openMenu(false);
-  else if (act === 'restart') { openMenu(false); go(shiftIdx); }
-  else if (act === 'log') { buildLog(); menu.hidden = true; logEl.hidden = false; }
-  else if (act === 'closeLog') { logEl.hidden = true; if (paused) menu.hidden = false; }
+  else if (act === 'restart') { openMenu(false); go(shiftIdx, activeCh?.id ?? null); }
+  else if (act === 'log') { menu.hidden = true; openLog(mode === 'result' ? shiftIdx : -1); }
+  else if (act === 'bench') openBench();
+  else if (act === 'closeLog' || act === 'closeBench' || act === 'closeCareer') { closeSheets(); if (paused) menu.hidden = false; syncChrome(); }
+  else if (act === 'quit') { openMenu(false); activeCh = null; pendingShift = -1; mode = 'closing'; audio.lid(false); syncChrome(); }
   else if (act === 'sound') { save.muted = !save.muted; audio.setMuted(save.muted); storeSave(save); $('soundBtn').textContent = save.muted ? 'SOUND OFF' : 'SOUND ON'; }
   else if (act === 'next') go(Math.min(SHIFTS.length - 1, shiftIdx + 1));
-  else if (act === 'redo') go(shiftIdx);
+  else if (act === 'redo') go(shiftIdx, activeCh?.id ?? null);
 });
 document.addEventListener('visibilitychange', () => {
   audio.setSuspended(document.hidden);
@@ -489,7 +515,16 @@ async function boot() {
   art = paintArt(Math.min(2, Math.max(1, window.devicePixelRatio || 1)), deep);
   art.base.dataset.deep = String(deep);
   R.setArt(art);
+  R.setLook(lookOf(save.eq));
   R.resize();
+  // grades earned before Shop Credits existed still count toward milestones
+  if (checkMilestones(save).got.length) storeSave(save);
+  initScreens({
+    save, audio,
+    play: (i, ch) => { audio.start(); menu.hidden = true; paused = false; go(i, ch); },
+    lookChanged: () => R.setLook(lookOf(save.eq)),
+  });
+  wallet();
   setPattern(FLAT, false);
   syncChrome();
   requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(frame); });
@@ -497,7 +532,7 @@ async function boot() {
   if (new URLSearchParams(location.search).has('debug'))
     (window as unknown as Record<string, unknown>).__swarf = {
       get sim() { return sim; }, get mode() { return mode; }, get noz() { return noz; }, get reach() { return reach; },
-      go, finish, setPattern, jog, R, save, perf,
+      go, finish, setPattern, jog, R, save, perf, rake, get report() { return report; },
       // run the simulation ahead without drawing
       ff(sec: number, sp?: SprayInput) { for (let t = 0; t < sec && sim; t += 1 / 60) sim.step(1 / 60, sp ?? { ...spray, on: false }); },
     };
