@@ -4,12 +4,14 @@
  * in progress.ts and score.ts; this module only presents and dispatches.
  */
 import type { AudioEngine } from './audio';
+import { Board, BoardError, readBoard, syncBoard, unsent } from './board';
 import { ZONE_NAMES } from './geom';
+import { paintIcon, restFlair, stepFlair } from './flair';
 import { drawNozzle } from './nozzle';
 import {
   CHALLENGES, COSMETICS, Cosmetic, LEVEL_REQ, MILESTONES, Outcome, SETS, SLOTS, SLOT_NAMES, Slot, UPGRADES, UpId,
   buyCosmetic, buySet, buyUpgrade, careerScore, challengeOpen, collected, cosState, cosmetic, equip, equipSet, fitUpgrade,
-  isCleared, lookOf, medalCount, nextLevel, owned, fitted, reqMet, reqText, setQuote,
+  isCleared, lookOf, medalCount, nextLevel, owned, fitted, reqMet, reqText, setQuote, wearing,
 } from './progress';
 import { SaveData, storeSave, unlocked } from './save';
 import { MAX, MEDALS, PARTS, PART_NAMES, TIERS, targets } from './score';
@@ -80,6 +82,14 @@ export function initScreens(hooks: ScreenHooks) {
     b.addEventListener('click', () => { H.audio.ui(); benchTab(b.dataset.tab as 'equip' | 'sprayer'); });
   $('pvAct').addEventListener('click', sprayAction);
   window.addEventListener('resize', () => { if (!$('bench').hidden && !$('sprayTab').hidden) paintStage(); });
+  $('preview').addEventListener('pointerdown', shakeStage);
+  $('bdSign').addEventListener('submit', (e) => { e.preventDefault(); signBoard(); });
+  $<HTMLInputElement>('bdName').addEventListener('input', () => { $('bdNote').classList.remove('bad'); $('bdNote').textContent = SIGN_NOTE; });
+  $('bdWho').addEventListener('click', () => { H.audio.ui(); showSign(true); });
+  $('scoreRank').addEventListener('click', () => { H.audio.ui(); openBoard(rankShift); });
+  const tabs = $('bdTabs');
+  tabs.append(tabBtn(0, 'CAREER'), h('span', 'lbl', 'SHIFT'));
+  for (const s of SHIFTS) tabs.append(tabBtn(s.id, String(s.id)));
 }
 
 /** Shop Credits on hand, everywhere they are shown. */
@@ -94,11 +104,12 @@ function anythingToBuy() {
   return COSMETICS.some((c) => cosState(d, c) === 'buy' && c.cost <= d.credits);
 }
 
+const SHEETS = ['log', 'bench', 'career', 'board'];
 function sheet(id: string) {
-  for (const s of ['log', 'bench', 'career']) $(s).hidden = s !== id;
+  for (const s of SHEETS) $(s).hidden = s !== id;
 }
 export function closeSheets() {
-  for (const s of ['log', 'bench', 'career']) $(s).hidden = true;
+  for (const s of SHEETS) $(s).hidden = true;
 }
 
 // =============================================================== shift log
@@ -290,13 +301,13 @@ function buildSprayer() {
   grid.innerHTML = '';
   if (slot === 'sets') {
     for (const st of SETS) {
-      const q = setQuote(d, st), have = q.missing.length === 0, on = SLOTS.every((s) => d.eq[s] === st.items[s]);
+      const q = setQuote(d, st), have = q.missing.length === 0, on = wearing(d.eq, st);
       const strip = h('span', 'strip');
-      for (const s of SLOTS) strip.append(swatch(cosmetic(st.items[s])!));
+      for (const s of SLOTS) { const id = st.items[s]; if (id) strip.append(swatch(cosmetic(id)!, true)); }
       const b = h('button', 'tile set' + (pick === st.id ? ' sel' : '') + (on ? ' eq' : ''),
         strip, h('b', '', st.name), h('small', '', on ? 'EQUIPPED' : have ? 'OWNED' : st.prestige ? 'EARNED, NOT BOUGHT' : !q.open ? (q.locked.length ? `${q.locked.length} LOCKED` : reqText(st.req!)) : `${fmt(q.cost)} CR · ${q.missing.length} PARTS`),
       );
-      b.onclick = () => { H.audio.ui(); pick = st.id; pv = { ...st.items }; buildSprayer(); };
+      b.onclick = () => { H.audio.ui(); pick = st.id; pv = { ...d.eq, ...st.items }; buildSprayer(); };
       grid.append(h('li', '', b));
     }
   } else {
@@ -316,7 +327,14 @@ function buildSprayer() {
   paintStage();
 }
 
-function swatch(c: Cosmetic) {
+/** Hats, faces, charms and patterned skins get a little painting; plain parts a colour chip. */
+const DRAWN: Slot[] = ['hat', 'face', 'charm'];
+function swatch(c: Cosmetic, small = false) {
+  if (c.style !== 'none' && (DRAWN.includes(c.slot) || (c.slot === 'body' && c.style))) {
+    const cv = h('canvas', `sw art ${c.slot}${small ? ' mini' : ''}`);
+    paintIcon(cv, c);
+    return cv;
+  }
   const s = h('i', `sw ${c.finish ?? 'satin'} ${c.style ?? ''}`);
   s.style.setProperty('--c', c.c);
   if (c.c2) s.style.setProperty('--c2', c.c2);
@@ -336,7 +354,7 @@ function describePick() {
   act.hidden = false;
   const set = SETS.find((s) => s.id === pick);
   if (set) {
-    const q = setQuote(d, set), on = SLOTS.every((s) => d.eq[s] === set.items[s]);
+    const q = setQuote(d, set), on = wearing(d.eq, set);
     name.textContent = set.name;
     meta.textContent = set.prestige
       ? (q.missing.length ? `${set.blurb} Missing: ${q.missing.map((c) => `${c.name} (${c.prestige ? reqText(c.req!) : 'buy'})`).join(', ')}.` : set.blurb)
@@ -349,7 +367,7 @@ function describePick() {
   const c = cosmetic(pick)!, st = cosState(d, c), on = d.eq[c.slot] === c.id;
   const finish = c.finish ? { satin: 'SATIN', matte: 'MATTE', metal: 'METALLIC', chrome: 'POLISHED' }[c.finish] : '';
   name.textContent = c.name;
-  meta.textContent = [SLOT_NAMES[c.slot], finish, c.prestige ? `PRESTIGE · ${reqText(c.req!)}` : st === 'locked' ? `UNLOCK: ${reqText(c.req!)}` : ''].filter(Boolean).join(' · ');
+  meta.textContent = [SLOT_NAMES[c.slot], finish, c.prestige ? `PRESTIGE · ${reqText(c.req!)}` : st === 'locked' ? `UNLOCK: ${reqText(c.req!)}` : ''].filter(Boolean).join(' · ') + (c.quip ? ` — ${c.quip}` : '');
   if (st === 'owned') { act.textContent = on ? 'EQUIPPED' : 'EQUIP'; act.disabled = on; act.className = on ? '' : 'primary'; }
   else if (st === 'buy') { act.textContent = d.credits >= c.cost ? `BUY · ${fmt(c.cost)} CR` : `NEED ${fmt(c.cost)} CR`; act.disabled = d.credits < c.cost; act.className = 'buy'; }
   else { act.textContent = c.prestige ? 'EARNED, NOT BOUGHT' : `LOCKED · ${reqText(c.req!)}`; act.disabled = true; }
@@ -379,39 +397,69 @@ function sprayAction() {
 }
 
 /** The sprayer on the bench: no hand, lit from above, against the pegboard. */
+const STAGE_ROT = -0.24; // hung upright on the pegboard, as it is held in the shop
+let stageBg: HTMLCanvasElement | null = null;
+let stageFlair = restFlair(STAGE_ROT), stageRaf = 0, stageT = 0, kick = 0;
+const moves = (look: ReturnType<typeof lookOf>) => look.face.style === 'googly' || look.hat.style === 'propeller' || (look.charm.style ?? 'none') !== 'none' || look.body.style === 'disco';
+
 function paintStage() {
   const cv = $<HTMLCanvasElement>('preview');
   const r = cv.getBoundingClientRect();
   if (!r.width) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-  const g = cv.getContext('2d')!, w = cv.width, ht = cv.height;
-  g.fillStyle = '#17181a';
-  g.fillRect(0, 0, w, ht);
-  // pegboard
-  const step = 22 * dpr;
-  for (let y = step / 2; y < ht; y += step)
-    for (let x = step / 2; x < w; x += step) {
-      g.fillStyle = 'rgba(0,0,0,0.55)'; g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, Math.PI * 2); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.05)'; g.beginPath(); g.arc(x, y + 1.2 * dpr, 3.2 * dpr, 0, Math.PI); g.fill();
-    }
+  const w = Math.round(r.width * dpr), ht = Math.round(r.height * dpr);
+  if (cv.width !== w || cv.height !== ht || !stageBg) {
+    cv.width = w; cv.height = ht;
+    stageBg = document.createElement('canvas');
+    stageBg.width = w; stageBg.height = ht;
+    const b = stageBg.getContext('2d')!;
+    b.fillStyle = '#17181a';
+    b.fillRect(0, 0, w, ht);
+    // pegboard
+    const step = 22 * dpr;
+    for (let y = step / 2; y < ht; y += step)
+      for (let x = step / 2; x < w; x += step) {
+        b.fillStyle = 'rgba(0,0,0,0.55)'; b.beginPath(); b.arc(x, y, 3.2 * dpr, 0, Math.PI * 2); b.fill();
+        b.fillStyle = 'rgba(255,255,255,0.05)'; b.beginPath(); b.arc(x, y + 1.2 * dpr, 3.2 * dpr, 0, Math.PI); b.fill();
+      }
+  }
+  const g = cv.getContext('2d')!;
+  g.drawImage(stageBg, 0, 0);
   const spot = g.createRadialGradient(w * 0.52, ht * 0.35, 0, w * 0.52, ht * 0.4, Math.max(w, ht) * 0.7);
   spot.addColorStop(0, 'rgba(255,246,226,0.2)'); spot.addColorStop(0.5, 'rgba(255,246,226,0.05)'); spot.addColorStop(1, 'rgba(0,0,0,0.45)');
   g.fillStyle = spot;
   g.fillRect(0, 0, w, ht);
-  const k = Math.min(ht / 330, w / 560);
+  // from the tip of the tallest hat down to the grip; the hose runs off the bottom
+  const k = Math.min(ht / 300, w / 260), look = lookOf(pv);
   g.save();
-  g.translate(w * 0.6, ht * 0.56);
-  g.rotate(1.28);
+  g.translate(w * 0.5, ht * 0.06 + 222 * k);
+  g.rotate(STAGE_ROT);
   g.scale(k, k);
-  drawNozzle(g, k, false, { look: lookOf(pv), hand: false });
+  drawNozzle(g, k, false, { look, hand: false, live: stageFlair });
   g.restore();
-  // the cut hose end disappears into shadow at the edge of the bench
-  const fade = g.createLinearGradient(0, 0, w * 0.3, 0);
-  fade.addColorStop(0, 'rgba(23,24,26,1)'); fade.addColorStop(1, 'rgba(23,24,26,0)');
+  const fade = g.createLinearGradient(0, ht * 0.8, 0, ht);
+  fade.addColorStop(0, 'rgba(23,24,26,0)'); fade.addColorStop(1, 'rgba(23,24,26,0.95)');
   g.fillStyle = fade;
-  g.fillRect(0, 0, w * 0.3, ht);
+  g.fillRect(0, ht * 0.8, w, ht * 0.2);
+  // keep the wobbly bits wobbling while the sprayer is on show
+  if (moves(look) && !stageRaf && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let last = performance.now();
+    const tick = (now: number) => {
+      stageRaf = 0;
+      if ($('bench').hidden || $('sprayTab').hidden) return;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now; stageT += dt;
+      kick *= Math.exp(-4 * dt);
+      // a gentle sway on the hook, and a shove when the bench is tapped
+      const ax = Math.sin(stageT * 1.7) * 260 + Math.sin(stageT * 23) * kick * 2600, ay = Math.cos(stageT * 2.3) * 180;
+      stepFlair(stageFlair, dt, STAGE_ROT, ax, ay, 4 + kick * 30);
+      paintStage();
+    };
+    stageRaf = requestAnimationFrame(tick);
+  }
 }
+/** Tap the bench: the sprayer gets a shake. */
+function shakeStage() { kick = 1; if (!stageRaf) paintStage(); }
 
 // =================================================================== career
 export function openCareer() {
@@ -445,6 +493,128 @@ export function openCareer() {
       h('span', '', h('b', '', m.name), h('small', '', m.desc + (gives.length ? ` · unlocks ${gives.map((x) => x.name).join(', ')}` : ''))),
       h('em', '', `+${m.cr} CR`)));
   }
+}
+
+// ============================================================= leaderboard
+const SIGN_NOTE = 'No account. Only the name and your best scores are sent, and new bests post after each shift.';
+let bdShift = 0, bdReq = 0;
+function tabBtn(shift: number, label: string) {
+  const b = h('button', shift ? '' : 'all', label);
+  b.dataset.shift = String(shift);
+  b.setAttribute('role', 'tab');
+  b.setAttribute('aria-label', shift ? `Shift ${shift}` : 'Career: every shift added up');
+  b.onclick = () => { H.audio.ui(); showBoard(shift); };
+  return b;
+}
+
+/** Open the board on a shift (0 is the career board). */
+export function openBoard(shift = 0) {
+  sheet('board');
+  showSign(false);
+  showBoard(shift);
+}
+
+function showSign(rename: boolean) {
+  const b = H.save.board, form = $('bdSign'), input = $<HTMLInputElement>('bdName');
+  const signed = !!(b.name && b.tag);
+  form.hidden = signed && !rename;
+  $('bdWho').hidden = !signed || rename;
+  $('bdWho').replaceChildren(h('b', '', b.name), svg('<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>', ''));
+  $('bdWho').setAttribute('aria-label', `Posting as ${b.name}. Change name`);
+  $('bdGo').textContent = signed ? 'SAVE' : 'POST';
+  $('bdNote').textContent = SIGN_NOTE;
+  $('bdNote').classList.remove('bad');
+  input.value = rename ? b.name : '';
+  if (rename) input.focus();
+}
+
+async function signBoard() {
+  const input = $<HTMLInputElement>('bdName'), note = $('bdNote'), go = $<HTMLButtonElement>('bdGo');
+  const name = input.value.toUpperCase().replace(/[^A-Z0-9 .\-]/g, '').replace(/\s+/g, ' ').trim();
+  const bad = (msg: string) => { note.textContent = msg; note.classList.add('bad'); H.audio.knock(); };
+  if (name.length < 2 || name.length > 12) return bad('2 to 12 letters, numbers, spaces, dots or dashes.');
+  go.disabled = true;
+  try {
+    await syncBoard(H.save, persist, name);
+    H.audio.credit();
+    input.blur();
+    showSign(false);
+    showBoard(bdShift);
+  } catch (e) {
+    bad(e instanceof BoardError && e.kind === 'name' ? 'That name can’t go on the board. Try another.' : 'Couldn’t reach the board. Check the connection and try again.');
+  } finally { go.disabled = false; }
+}
+
+const shiftName = (n: number) => (n ? `SHIFT ${n}` : 'CAREER');
+function bdState(text: string, retry = false) {
+  const li = h('li', 'state', text);
+  if (retry) { const b = h('button', '', 'TRY AGAIN'); b.onclick = () => { H.audio.ui(); showBoard(bdShift); }; li.append(b); }
+  $('bdList').replaceChildren(li);
+}
+
+async function showBoard(shift: number) {
+  bdShift = shift;
+  for (const b of $('bdTabs').querySelectorAll<HTMLButtonElement>('button')) {
+    const on = b.dataset.shift === String(shift);
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-selected', String(on));
+    if (on) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  const d = H.save, head = $('bdHead');
+  head.replaceChildren(h('span', '', shift ? `SHIFT ${shift} · BEST SCORE` : 'EVERY SHIFT’S BEST, ADDED UP'));
+  bdState('READING THE BOARD…');
+  const req = ++bdReq;
+  let b: Board;
+  try {
+    // anything new goes up first, so your row is current
+    await syncBoard(d, persist).catch(() => false);
+    b = await readBoard(shift, d.board.tag);
+  } catch {
+    if (req === bdReq) bdState('THE BOARD IS OFFLINE', true);
+    return;
+  }
+  if (req !== bdReq || $('board').hidden) return;
+  head.append(h('span', '', b.total ? `${fmt(b.total)} ON THE BOARD` : ''));
+  const list = $('bdList'), me = d.board.tag;
+  const line = (r: { rank: number; name: string; score: number; tier: number; tag?: string }, cls = '') =>
+    h('li', [cls, r.rank <= 3 ? `r${r.rank}` : ''].filter(Boolean).join(' '),
+      h('span', 'rk', r.rank ? String(r.rank) : '–'), h('span', 'nm', r.name), h('b', 'sc', fmt(r.score)),
+      shift ? stars(Math.min(3, r.tier), 'stars sm') : h('span', 'x', `${r.tier}/${SHIFTS.length}`));
+  list.replaceChildren(...b.rows.map((r) => line(r, r.tag === me ? 'me' : '')));
+  if (b.you && !b.rows.some((r) => r.tag === me)) list.append(h('li', 'gap', '···'), line(b.you, 'me'));
+  // not on the board yet: show where your own best would sit
+  if (!me) {
+    const mine = shift ? d.rec[shift]?.score ?? 0 : careerScore(d);
+    if (mine > 0) {
+      const tier = shift ? d.rec[shift]?.tier ?? 0 : unsent(d).length;
+      const rank = b.rows.filter((r) => r.score > mine).length + 1;
+      const ghost = line({ rank: rank > b.rows.length && b.total > b.rows.length ? 0 : rank, name: 'YOU', score: mine, tier }, 'ghost');
+      const at = rank - 1 < b.rows.length ? list.children[rank - 1] : null;
+      list.insertBefore(ghost, at);
+    }
+  }
+  if (!list.childElementCount) bdState(`NOBODY ON THE ${shiftName(shift)} BOARD YET`);
+}
+
+/** After a shift: post it, then show where it landed on the card. */
+let rankShift = 0, rankReq = 0;
+export async function boardAfterShift(shiftId: number, scored: boolean) {
+  const chip = $('scoreRank'), d = H.save, req = ++rankReq;
+  rankShift = shiftId;
+  chip.hidden = true;
+  if (!scored || !d.rec[shiftId]?.score) return;
+  if (!d.board.tag) {
+    chip.replaceChildren('POST TO LEADERBOARD ›');
+    chip.hidden = false;
+    return;
+  }
+  try {
+    await syncBoard(d, persist);
+    const b = await readBoard(shiftId, d.board.tag);
+    if (!b.you || req !== rankReq) return;
+    chip.replaceChildren('BOARD ', h('b', '', `#${b.you.rank}`), ` OF ${fmt(b.total)} ›`);
+    chip.hidden = false;
+  } catch { /* offline: the next shift or a look at the board posts it */ }
 }
 
 // ============================================================== score card

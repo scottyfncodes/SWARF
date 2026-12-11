@@ -3,10 +3,11 @@ import { Art, paintArt } from './art';
 import { AudioEngine } from './audio';
 import { H, NOZZLE_HOME, W, ZONE_NAMES } from './geom';
 import { NOZ } from './nozzle';
-import { Inspect, NozzleState, Renderer } from './render';
+import { Inspect, NozzleState, Renderer, ZOOM_MAX } from './render';
 import { Challenge, Loadout, challenge, checkMilestones, loadout, lookOf, settle } from './progress';
 import { currentShift, loadSave, storeSave } from './save';
-import { closeSheets, fillCard, initScreens, openBench, openCareer, openLog, wallet } from './screens';
+import { boardAfterShift, closeSheets, fillCard, initScreens, openBench, openBoard, openCareer, openLog, wallet } from './screens';
+import { syncBoard } from './board';
 import { Report, SHIFTS, clockText } from './shifts';
 import { FLAT, PATTERNS, Sim, SprayInput } from './sim';
 import { clamp, lerp } from './util';
@@ -46,6 +47,94 @@ const noz: NozzleState = { gx: NOZZLE_HOME.x, gy: NOZZLE_HOME.y, angle: -1.9, sc
 const spray: SprayInput = { on: false, tx: 0, ty: 0, nx: 0, ny: 0, hn: 300, pattern };
 
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* unsupported */ } };
+
+// ---------------------------------------------------------------- camera
+/** Current and target zoom and centre; the renderer clamps them to the scene. */
+const cam = { z: 1, x: W / 2, y: H / 2, zt: 1, xt: W / 2, yt: H / 2 };
+const mouse = { x: 0, y: 0, inside: false };
+const zoomEl = $('zoom'), zoomLvl = $('zoomLvl');
+let lastZoomText = '';
+/** Zoom to z (eased), keeping the world point under screen (sx, sy) where it is. */
+function zoomTo(z: number, sx: number, sy: number, now = false) {
+  z = clamp(z, 1, ZOOM_MAX);
+  const p = R.toWorld(sx, sy), c = R.centreFor(z, p.x, p.y, sx, sy);
+  cam.zt = z; cam.xt = c.x; cam.yt = c.y;
+  if (now) { cam.z = z; cam.x = c.x; cam.y = c.y; R.setCamera(cam.z, cam.x, cam.y); cam.x = R.cx; cam.y = R.cy; }
+}
+/** Buttons and keys zoom in on wherever the water is going. */
+function zoomStep(f: number) {
+  const a = R.toScreen(aim.x, aim.y);
+  zoomTo(cam.zt * f, clamp(a.x, 0, R.vw), clamp(a.y, 0, R.vh));
+  audio.dial(); buzz(6);
+}
+function updateCamera(dt: number) {
+  if (mode !== 'play') { cam.zt = 1; cam.xt = W / 2; cam.yt = H / 2; }
+  else if (cam.zt > 1.01 && !paused) {
+    const a = R.toScreen(aim.x, aim.y), vw = R.vw, vh = R.vh, top = R.inset.top + 40;
+    if (aim.touch) {
+      // keep the aim mark in the comfortable middle of the screen
+      const x0 = vw * 0.2, x1 = vw * 0.8, y0 = top + (vh - top) * 0.12, y1 = vh * 0.66;
+      cam.xt += (a.x < x0 ? a.x - x0 : a.x > x1 ? a.x - x1 : 0) / R.scale;
+      cam.yt += (a.y < y0 ? a.y - y0 : a.y > y1 ? a.y - y1 : 0) / R.scale;
+    } else if (mouse.inside) {
+      // push the cursor against an edge of the screen to pan
+      const band = 64, edge = (v: number, lo: number, hi: number) => (v < lo + band ? (v - lo - band) / band : v > hi - band ? (v - hi + band) / band : 0);
+      cam.xt += (edge(mouse.x, 0, vw) * 650 * dt) / R.scale;
+      cam.yt += (edge(mouse.y, top - 40, vh) * 650 * dt) / R.scale;
+    }
+  }
+  const hw = W / (2 * cam.zt), hh = H / (2 * cam.zt);
+  cam.xt = clamp(cam.xt, hw, W - hw); cam.yt = clamp(cam.yt, hh, H - hh);
+  const e = Math.min(1, dt * 11);
+  cam.z += (cam.zt - cam.z) * e; cam.x += (cam.xt - cam.x) * e; cam.y += (cam.yt - cam.y) * e;
+  if (Math.abs(cam.z - cam.zt) < 0.002) cam.z = cam.zt;
+  R.setCamera(cam.z, cam.x, cam.y);
+  cam.x = R.cx; cam.y = R.cy;
+  // a mouse aims at whatever is under it, wherever the camera has gone
+  if (mode === 'play' && !aim.touch && mouse.inside) { const p = R.toWorld(mouse.x, mouse.y); aim.x = clamp(p.x, 0, W); aim.y = clamp(p.y, 0, H); }
+  const t = cam.zt.toFixed(1) + '×';
+  if (t !== lastZoomText) {
+    lastZoomText = zoomLvl.textContent = t;
+    $<HTMLButtonElement>('zoomOut').disabled = cam.zt <= 1.001;
+    $<HTMLButtonElement>('zoomIn').disabled = cam.zt >= ZOOM_MAX - 0.001;
+    zoomEl.classList.toggle('on', cam.zt > 1.001);
+  }
+}
+
+// ------------------------------------------------------------ full screen
+type FsDoc = Document & { webkitFullscreenElement?: Element; webkitFullscreenEnabled?: boolean; webkitExitFullscreen?: () => void };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
+const fsDoc = document as FsDoc;
+const canFull = !!(document.fullscreenEnabled || fsDoc.webkitFullscreenEnabled);
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const iOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.userAgent.includes('Mac') && navigator.maxTouchPoints > 1);
+const isFull = () => !!(document.fullscreenElement || fsDoc.webkitFullscreenElement);
+let fsAsked = false;
+function goFull(on = !isFull()) {
+  if (!canFull) { fsHint(); return; }
+  try {
+    if (on) {
+      const el = document.documentElement as FsEl;
+      const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : (el.webkitRequestFullscreen?.(), undefined);
+      p?.then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('portrait').catch(() => { /* desktop */ })).catch(() => { /* refused */ });
+    } else if (document.exitFullscreen) document.exitFullscreen().catch(() => { /* already out */ });
+    else fsDoc.webkitExitFullscreen?.();
+  } catch { /* not allowed here */ }
+}
+/** iPhone Safari has no full-screen mode for pages: point at Add to Home Screen instead. */
+let hintTimer = 0;
+function fsHint() {
+  const el = $('fsHint');
+  el.hidden = false;
+  clearTimeout(hintTimer);
+  hintTimer = window.setTimeout(() => (el.hidden = true), 6500);
+}
+function syncFull() {
+  const full = isFull();
+  $('fsBtn').classList.toggle('on', full);
+  $('fsBtn').setAttribute('aria-label', full ? 'Exit full screen' : 'Full screen');
+  $('fullBtn').textContent = !canFull ? 'FULL SCREEN HOW-TO' : full ? 'EXIT FULL SCREEN' : 'FULL SCREEN';
+}
 
 // ------------------------------------------------------------------------- UI
 const hud = $('hud'), titleUi = $('titleUi'), menu = $('menu'), card = $('card');
@@ -106,6 +195,7 @@ function showCard() {
   const o = settle(save, shiftIdx, r, activeCh?.id ?? null);
   storeSave(save);
   fillCard(o, r, shiftIdx);
+  boardAfterShift(SHIFTS[shiftIdx].id, !r.tripped);
   wallet();
   audio.stamp(r.tripped ? 0 : o.score.grade);
   buzz(r.tripped ? [40, 60, 40] : 25);
@@ -117,6 +207,10 @@ function syncChrome() {
   hud.hidden = !(playing || mode === 'inspect' || mode === 'trip');
   $('done').hidden = $('dial').hidden = mode !== 'play';
   $('trig').hidden = mode !== 'play' || !aim.touch;
+  zoomEl.hidden = mode !== 'play';
+  $('fsBtn').hidden = mode !== 'title' || standalone || (!canFull && !iOS);
+  $('fullBtn').hidden = standalone || (!canFull && !iOS);
+  if (mode !== 'title') $('fsHint').hidden = true;
   $('jogs').hidden = mode !== 'play' || !aim.touch;
   if (mode !== 'play') aim.down = false;
   titleUi.hidden = mode !== 'title';
@@ -307,6 +401,7 @@ function frame(now: number) {
     }
   }
 
+  updateCamera(dt);
   updateNozzle(dt, mode === 'play' && !paused);
   if (sim && dt > 0 && (mode === 'play' || mode === 'inspect' || mode === 'trip' || mode === 'result')) {
     if (mode !== 'play') spray.on = false;
@@ -359,7 +454,7 @@ function frame(now: number) {
     frames++;
     if (dt > 0.024) slow++;
     if (frames >= 150) {
-      if (slow > 60 && R.quality > 0.55 && !lockQ) { R.quality -= 0.25; R.resize(); }
+      if (slow > 60 && R.quality > 0.55 && !lockQ) { R.quality -= 0.25; layout(); }
       frames = slow = 0;
     }
   }
@@ -371,6 +466,12 @@ let twistRef = 0;
 const twistAngle = () => {
   const [a, b] = [...pointers.values()];
   return Math.atan2(b.y - a.y, b.x - a.x);
+};
+/** Two fingers on the machine: spread to zoom, or twist to jog the disc, whichever they start doing. */
+const two = { kind: '' as '' | 'pinch' | 'twist', d0: 1, z0: 1, px: 0, py: 0 };
+const pair = () => {
+  const [a, b] = [...pointers.values()];
+  return { d: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
 };
 function jog(dir: number) {
   if (mode !== 'play' || !sim || paused) return;
@@ -402,22 +503,49 @@ cv.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
   if (e.pointerType === 'touch') touchMode();
-  if (mode === 'title') { go(shiftIdx); return; }
+  if (mode === 'title') {
+    // a phone goes full screen the first time the lid comes up
+    if (e.pointerType === 'touch' && canFull && !standalone && !fsAsked) { fsAsked = true; goFull(true); }
+    go(shiftIdx);
+    return;
+  }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp });
-  if (e.pointerType === 'touch') { if (pointers.size === 2) twistRef = twistAngle(); return; }
+  if (e.pointerType === 'touch') {
+    if (pointers.size === 2) {
+      twistRef = twistAngle();
+      const q = pair(), w = R.toWorld(q.mx, q.my);
+      Object.assign(two, { kind: '', d0: q.d, z0: cam.zt, px: w.x, py: w.y });
+    }
+    return;
+  }
   if (pointers.size === 1) { setAim(e); aim.px = aim.x; aim.py = aim.y; aim.pressure = 1; aim.down = true; }
 });
 cv.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') { mouse.x = e.clientX; mouse.y = e.clientY; mouse.inside = true; }
   const p = pointers.get(e.pointerId);
   if (!p) { if (e.pointerType === 'mouse') setAim(e); return; }
   if (pointers.size === 1) e.pointerType === 'touch' ? dragAim(e, p) : setAim(e);
   p.x = e.clientX; p.y = e.clientY; p.t = e.timeStamp;
-  if (pointers.size === 2) {
+  if (pointers.size === 2 && mode === 'play' && !paused) {
+    const q = pair();
     let d = twistAngle() - twistRef;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    if (Math.abs(d) > 0.36) { jog(d > 0 ? 1 : -1); twistRef = twistAngle(); }
+    if (!two.kind) two.kind = Math.abs(Math.log(q.d / two.d0)) > 0.12 ? 'pinch' : Math.abs(d) > 0.3 ? 'twist' : '';
+    if (two.kind === 'pinch') {
+      // the point first pinched stays under the fingers, so a pinch also pans
+      const z = clamp(two.z0 * (q.d / two.d0), 1, ZOOM_MAX), c = R.centreFor(z, two.px, two.py, q.mx, q.my);
+      cam.z = cam.zt = z; cam.x = cam.xt = c.x; cam.y = cam.yt = c.y;
+    } else if (two.kind === 'twist' && Math.abs(d) > 0.36) { jog(d > 0 ? 1 : -1); twistRef = twistAngle(); }
   }
 });
+cv.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') mouse.inside = false; });
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (mode !== 'play' || paused) return;
+  // a trackpad pinch arrives as a wheel with ctrl held
+  const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0018));
+  zoomTo(cam.zt * f, e.clientX, e.clientY, true);
+}, { passive: false });
 const lift = (e: PointerEvent) => {
   pointers.delete(e.pointerId);
   if (e.pointerType !== 'touch') aim.down = false;
@@ -452,18 +580,31 @@ trig.addEventListener('pointercancel', release);
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick'])
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+// Safari on a Mac: trackpad pinch
+type Gesture = Event & { scale: number; clientX: number; clientY: number };
+let gestureZ = 1;
+document.addEventListener('gesturestart', () => { gestureZ = cam.zt; });
+document.addEventListener('gesturechange', (e) => {
+  const ge = e as Gesture;
+  if (aim.touch || mode !== 'play' || paused || !ge.scale) return;
+  zoomTo(gestureZ * ge.scale, ge.clientX ?? R.vw / 2, ge.clientY ?? R.vh / 2, true);
+});
 document.addEventListener('touchmove', (e) => { if (!(e.target as HTMLElement).closest?.('.panel')) e.preventDefault(); }, { passive: false });
 let lastTouchEnd = 0;
 document.addEventListener('touchend', (e) => { const n = Date.now(); if (n - lastTouchEnd < 320) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
 
 window.addEventListener('keydown', (e) => {
-  if (e.repeat) return;
+  if (e.repeat || (e.target as HTMLElement).closest?.('input')) return;
   const k = e.key.toLowerCase();
   if (k === 'q') jog(-1);
   else if (k === 'e') jog(1);
   else if (k >= '1' && k <= '4' && mode === 'play') { if (activeCh?.lockout === +k - 1) toast(`${PATTERNS[+k - 1].name} IS OUT`, true); else setPattern(+k - 1); }
   else if (k === ' ' && mode === 'play') { e.preventDefault(); setPattern(pattern + 1); }
   else if (k === 'l' && mode === 'play') rake();
+  else if ((k === '=' || k === '+') && mode === 'play') zoomStep(1.5);
+  else if ((k === '-' || k === '_') && mode === 'play') zoomStep(1 / 1.5);
+  else if (k === '0' && mode === 'play') { zoomTo(1, R.vw / 2, R.vh / 2); audio.dial(); }
+  else if (k === 'f' && !e.metaKey && !e.ctrlKey) goFull();
   else if (k === 'escape' && mode === 'play') openMenu(!paused);
   else if (k === 'enter' && mode === 'title') { audio.start(); go(shiftIdx); }
 });
@@ -484,7 +625,14 @@ $('menuBtn').addEventListener('click', () => { audio.start(); audio.ui(); if (mo
 $('logBtn').addEventListener('click', () => { audio.start(); audio.ui(); openLog(); });
 $('benchBtn').addEventListener('click', () => { audio.start(); audio.ui(); openBench(); });
 $('careerBtn').addEventListener('click', () => { audio.start(); audio.ui(); openCareer(); });
+$('boardBtn').addEventListener('click', () => { audio.start(); audio.ui(); openBoard(); });
 lampBtn.addEventListener('click', () => { audio.start(); rake(); });
+$('zoomIn').addEventListener('click', () => { audio.start(); zoomStep(1.5); });
+$('zoomOut').addEventListener('click', () => { audio.start(); zoomStep(1 / 1.5); });
+zoomLvl.addEventListener('click', () => { audio.start(); zoomTo(1, R.vw / 2, R.vh / 2); audio.dial(); });
+$('fsBtn').addEventListener('click', () => { audio.start(); audio.ui(); goFull(); });
+document.addEventListener('fullscreenchange', syncFull);
+document.addEventListener('webkitfullscreenchange', syncFull);
 document.addEventListener('click', (e) => {
   const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
   if (!act) return;
@@ -493,8 +641,9 @@ document.addEventListener('click', (e) => {
   else if (act === 'restart') { openMenu(false); go(shiftIdx, activeCh?.id ?? null); }
   else if (act === 'log') { menu.hidden = true; openLog(mode === 'result' ? shiftIdx : -1); }
   else if (act === 'bench') openBench();
-  else if (act === 'closeLog' || act === 'closeBench' || act === 'closeCareer') { closeSheets(); if (paused) menu.hidden = false; syncChrome(); }
+  else if (act === 'closeLog' || act === 'closeBench' || act === 'closeCareer' || act === 'closeBoard') { closeSheets(); if (paused) menu.hidden = false; syncChrome(); }
   else if (act === 'quit') { openMenu(false); activeCh = null; pendingShift = -1; mode = 'closing'; audio.lid(false); syncChrome(); }
+  else if (act === 'full') goFull();
   else if (act === 'sound') { save.muted = !save.muted; audio.setMuted(save.muted); storeSave(save); $('soundBtn').textContent = save.muted ? 'SOUND OFF' : 'SOUND ON'; }
   else if (act === 'next') go(Math.min(SHIFTS.length - 1, shiftIdx + 1));
   else if (act === 'redo') go(shiftIdx, activeCh?.id ?? null);
@@ -503,8 +652,18 @@ document.addEventListener('visibilitychange', () => {
   audio.setSuspended(document.hidden);
   if (document.hidden && mode === 'play' && !paused) openMenu(true);
 });
-window.addEventListener('resize', () => R.resize());
-window.addEventListener('orientationchange', () => setTimeout(() => R.resize(), 200));
+/** Room the top bar and the home indicator take, read from the CSS safe-area insets. */
+const safe = document.createElement('div');
+safe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0';
+document.body.append(safe);
+function layout() {
+  const cs = getComputedStyle(safe);
+  R.inset = { top: 46 + (parseFloat(cs.paddingTop) || 0), bottom: parseFloat(cs.paddingBottom) || 0 };
+  R.resize();
+  R.setCamera(cam.z, cam.x, cam.y);
+}
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 200));
 
 // ------------------------------------------------------------------------ boot
 async function boot() {
@@ -516,7 +675,8 @@ async function boot() {
   art.base.dataset.deep = String(deep);
   R.setArt(art);
   R.setLook(lookOf(save.eq));
-  R.resize();
+  layout();
+  syncFull();
   // grades earned before Shop Credits existed still count toward milestones
   if (checkMilestones(save).got.length) storeSave(save);
   initScreens({
@@ -525,6 +685,8 @@ async function boot() {
     lookChanged: () => R.setLook(lookOf(save.eq)),
   });
   wallet();
+  // bests set offline go up once the board can be reached
+  syncBoard(save, () => storeSave(save)).catch(() => { /* try again after the next shift */ });
   setPattern(FLAT, false);
   syncChrome();
   requestAnimationFrame((t) => { lastT = t; requestAnimationFrame(frame); });
@@ -532,7 +694,7 @@ async function boot() {
   if (new URLSearchParams(location.search).has('debug'))
     (window as unknown as Record<string, unknown>).__swarf = {
       get sim() { return sim; }, get mode() { return mode; }, get noz() { return noz; }, get reach() { return reach; },
-      go, finish, setPattern, jog, R, save, perf, rake, get report() { return report; },
+      go, finish, setPattern, jog, R, save, perf, rake, cam, zoomTo, get report() { return report; },
       // run the simulation ahead without drawing
       ff(sec: number, sp?: SprayInput) { for (let t = 0; t < sec && sim; t += 1 / 60) sim.step(1 / 60, sp ?? { ...spray, on: false }); },
     };

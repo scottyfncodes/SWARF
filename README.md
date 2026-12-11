@@ -13,6 +13,8 @@ Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when 
 | Move in close | Hold the aim still while spraying | Same |
 | Pattern | Tap the dial (right edge) | Click the dial, `1`–`4`, or `Space` to cycle |
 | Jog the disc a quarter turn | JOG DISC arrows below the machine, or twist two fingers | `Q` / `E` |
+| Zoom | Pinch the machine, or the `+` / `−` buttons on the right (tap the level to reset). The view follows the aim mark | Scroll wheel or trackpad pinch at the cursor, `+` / `−` / `0`; push the cursor against an edge to pan |
+| Full screen | Asked for on the first tap of the lid where the browser allows it, or from the title screen and the pause menu. On iPhone, Share › Add to Home Screen | `F` |
 | Pause | Menu button, top left | `Esc` |
 
 ## The job
@@ -34,7 +36,8 @@ Every shift scores out of 1,000: cleaning quality 450, coverage 200, water 150, 
 - **Mastery medals.** Water Saver, Clock Puncher, No Corners Cut and Shop-Clean, per shift.
 - **Shop Credits.** Paid for passing (more with more stars), for beating your record (on the improvement only), for first stars, medals and challenges, and for career milestones. Replaying the same result earns only the small shift wage.
 - **Equipment** (WORKBENCH › EQUIPMENT): pressure head, flow restrictor, spray wand, degreaser doser, drain hose bore and inspection light. Every level changes the simulation, several carry tradeoffs, higher levels open as the campaign goes on, and any owned level (stock included) can be fitted.
-- **Sprayer** (WORKBENCH › SPRAYER): body, accents, nozzle head, grip, hose and decal, plus themed sets. Visual only. Prestige finishes are earned through milestones, never bought.
+- **Sprayer** (WORKBENCH › SPRAYER): body skins (banana, cow, camo, leopard, double rainbow, galaxy, neon, disco ball and more), accents, nozzle head, grip, hose, decals, hats, faces and charms, plus themed sets. Googly eyes, propellers and charms swing with the sprayer; the disco ball throws light. Visual only. Prestige finishes are earned through milestones, never bought.
+- **Leaderboard** (title › LEADERBOARD): a board per shift and a career board of every shift's best added up. Nothing is sent until you choose a name; after that, new bests post after each shift and the score card shows where you landed.
 - **Challenges** (SHIFTS › a passed shift): Rationed, Closing Bell, Fan Seized, White Glove, District Manager and Lean Shift. Optional, unlocked by campaign progress, and worth a score multiplier when beaten.
 
 ## Development
@@ -42,8 +45,8 @@ Every shift scores out of 1,000: cleaning quality 450, coverage 200, water 150, 
 ```
 npm install
 npm run dev      # local server
-npm test         # simulation, scoring, progression and save tests
+npm test         # simulation, scoring, progression, save and leaderboard tests (the SQL runs on in-process Postgres)
 npm run build    # type-check and build to dist/
 ```
 
-Vite, TypeScript and Canvas 2D. No backend; progress is kept in `localStorage`. Sound is synthesised with Web Audio. Fonts are Saira Stencil One, Barlow Condensed and IBM Plex Mono (SIL Open Font License).
+Vite, TypeScript and Canvas 2D. Progress is kept in `localStorage`. The leaderboard is one Vercel Function, `api/board.ts`, over a Neon Postgres database (`DATABASE_URL`, schema in `db/schema.sql`); without it the game plays as before and the board shows as offline. `npm run dev` has no `/api`: use `vercel dev` to try the board locally. Sound is synthesised with Web Audio. Fonts are Saira Stencil One, Barlow Condensed and IBM Plex Mono (SIL Open Font License).

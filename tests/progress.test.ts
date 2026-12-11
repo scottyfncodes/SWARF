@@ -293,8 +293,26 @@ describe('sprayer cosmetics', () => {
     expect(buySet(d, 'set-rental')).toBe(true);
     expect(d.credits).toBe(1000 - Math.round(full * 0.75));
     expect(equipSet(d, 'set-rental')).toBe(true);
-    expect(d.eq).toEqual(set.items);
+    expect(d.eq).toMatchObject(set.items);
     expect(buySet(d, 'set-spotless')).toBe(false);
+  });
+
+  it('a set that names only some parts leaves the rest as they were', () => {
+    const d = freshSave();
+    d.credits = 9999;
+    buyCosmetic(d, 'hat-cowboy'); equip(d, 'hat-cowboy');
+    expect(buySet(d, 'set-hotrod')).toBe(true);
+    expect(equipSet(d, 'set-hotrod')).toBe(true);
+    expect(d.eq).toMatchObject({ decal: 'decal-flames', face: 'face-aviators', charm: 'charm-dice', hat: 'hat-cowboy', grip: 'grip-stock' });
+  });
+
+  it('every hat, face and charm can be taken off, and every new part has a line to sell it', () => {
+    for (const slot of ['hat', 'face', 'charm'] as const) {
+      const none = COSMETICS.find((c) => c.slot === slot && c.cost === 0 && !c.prestige);
+      expect(none?.style).toBe('none');
+      for (const c of COSMETICS.filter((x) => x.slot === slot && x.style !== 'none')) expect(c.quip, c.id).toBeTruthy();
+    }
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(COSMETICS.length);
   });
 
   it('are visual only: the look never changes the equipment loadout', () => {

@@ -23,6 +23,42 @@ export interface Art {
   lid: HTMLCanvasElement;
   lidInner: HTMLCanvasElement;
   hose: { x: number; y: number; nx: number; ny: number }[];
+  /** the shop floor beyond the scene: a tile of bare concrete and a strip of floor tape, both seamless */
+  apron: HTMLCanvasElement;
+  tape: HTMLCanvasElement;
+}
+
+/** Seamless concrete, so the floor runs on past the scene to every edge of the screen. */
+export const APRON = 256, TAPE = { w: 26, h: 340 };
+function paintApron(s: number, R: () => number) {
+  const [c, g] = mk(APRON, APRON, s);
+  g.fillStyle = '#9a9b97';
+  g.fillRect(0, 0, APRON, APRON);
+  // every mark is drawn at its wrapped copies too, so the tile has no seams
+  const wrap = (x: number, y: number, r: number, draw: (x: number, y: number) => void) => {
+    for (const dx of [-APRON, 0, APRON]) for (const dy of [-APRON, 0, APRON])
+      if (x + dx > -r && x + dx < APRON + r && y + dy > -r && y + dy < APRON + r) draw(x + dx, y + dy);
+  };
+  for (let i = 0; i < 6; i++) {
+    const x = R() * APRON, y = R() * APRON, r = 60 + R() * 120, col = R() < 0.5 ? 'rgba(60,62,60,0.06)' : 'rgba(225,226,220,0.07)';
+    wrap(x, y, r, (px, py) => { g.fillStyle = rad(g, px, py, 0, r, [[0, col], [1, 'rgba(128,128,128,0)']]); g.fillRect(px - r, py - r, r * 2, r * 2); });
+  }
+  for (let i = 0; i < (15000 * APRON * APRON) / (W * H); i++) {
+    const x = R() * APRON, y = R() * APRON, k = R();
+    let fill: string, r: number;
+    if (k < 0.5) { fill = `rgba(70,72,70,${0.2 + R() * 0.35})`; r = 0.4 + R() * 1.1; }
+    else if (k < 0.93) { fill = `rgba(215,216,210,${0.25 + R() * 0.4})`; r = 0.35 + R() * 1.0; }
+    else if (k < 0.985) { fill = `rgba(118,108,96,${0.35 + R() * 0.3})`; r = 1 + R() * 1.8; }
+    else { fill = `rgba(50,52,52,${0.3 + R() * 0.3})`; r = 1.2 + R() * 2.2; }
+    wrap(x, y, r, (px, py) => { g.fillStyle = fill; circ(g, px, py, r); g.fill(); });
+  }
+  grain(g, s, 0.1);
+  return c;
+}
+function paintTapeTile(s: number, R: () => number) {
+  const [c, g] = mk(TAPE.w, TAPE.h, s);
+  paintTape(g, R, 0, 0, TAPE.w, TAPE.h);
+  return c;
 }
 
 function mk(w: number, h: number, s: number): [HTMLCanvasElement, Ctx] {
@@ -1464,6 +1500,8 @@ export function paintArt(scale: number, deep: boolean): Art {
     disc: paintDisc(scale, rng(12)),
     lid: paintLid(scale, rng(31)),
     lidInner: paintLidInner(scale, rng(8)),
+    apron: paintApron(scale, rng(5150)),
+    tape: paintTapeTile(scale, rng(88)),
   };
 }
 void WALL;
