@@ -136,9 +136,9 @@ export function loadout(d: SaveData): Loadout {
 
 // ================================================================= cosmetics
 
-export type Slot = 'body' | 'accent' | 'head' | 'grip' | 'hose' | 'decal';
-export const SLOTS: Slot[] = ['body', 'accent', 'head', 'grip', 'hose', 'decal'];
-export const SLOT_NAMES: Record<Slot, string> = { body: 'BODY', accent: 'ACCENTS', head: 'NOZZLE', grip: 'GRIP', hose: 'HOSE', decal: 'DECAL' };
+export type Slot = 'body' | 'accent' | 'head' | 'grip' | 'hose' | 'decal' | 'hat' | 'face' | 'charm';
+export const SLOTS: Slot[] = ['body', 'accent', 'head', 'grip', 'hose', 'decal', 'hat', 'face', 'charm'];
+export const SLOT_NAMES: Record<Slot, string> = { body: 'BODY', accent: 'ACCENTS', head: 'NOZZLE', grip: 'GRIP', hose: 'HOSE', decal: 'DECAL', hat: 'HATS', face: 'FACE', charm: 'CHARMS' };
 export type Finish = 'satin' | 'matte' | 'metal' | 'chrome';
 
 export interface Cosmetic {
@@ -150,8 +150,10 @@ export interface Cosmetic {
   /** second colour where the style uses one */
   c2?: string;
   finish?: Finish;
-  /** pattern for the head, grip, hose or decal */
+  /** pattern for the head, grip, hose or decal; skin for the body; the shape of a hat, face or charm */
   style?: string;
+  /** one line of shop-floor commentary on the bench */
+  quip?: string;
   cost: number;
   req?: Req;
   /** earned, never sold */
@@ -167,6 +169,14 @@ export const COSMETICS: Cosmetic[] = [
   { id: 'body-alu', slot: 'body', name: 'BRUSHED ALUMINIUM', c: '#c4c9ce', finish: 'metal', cost: 180, req: { cleared: 3 } },
   { id: 'body-gun', slot: 'body', name: 'GUNMETAL', c: '#5a6068', finish: 'metal', cost: 220, req: { cleared: 5 } },
   { id: 'body-chrome', slot: 'body', name: 'SHOWROOM CHROME', c: '#e8edf2', finish: 'chrome', cost: 0, prestige: true, req: { milestone: 'spotless' } },
+  { id: 'body-banana', slot: 'body', name: 'RIPE BANANA', c: '#f4d43a', finish: 'satin', style: 'banana', cost: 90, quip: 'Do not leave it in the van.' },
+  { id: 'body-cow', slot: 'body', name: 'HOLSTEIN', c: '#f3f1ea', c2: '#17171a', finish: 'satin', style: 'cow', cost: 120, quip: 'Moo-ves a lot of water.' },
+  { id: 'body-camo', slot: 'body', name: 'CAMO', c: '#5d6b3a', finish: 'matte', style: 'camo', cost: 120, quip: 'Hides nothing. Especially not grime.' },
+  { id: 'body-leopard', slot: 'body', name: 'LEOPARD', c: '#dea24c', c2: '#2a1a0c', finish: 'satin', style: 'leopard', cost: 160, quip: 'Can a sprayer change its spots? No.' },
+  { id: 'body-rainbow', slot: 'body', name: 'DOUBLE RAINBOW', c: '#ff4d4d', finish: 'satin', style: 'rainbow', cost: 200, quip: 'All the way across the grinder.' },
+  { id: 'body-galaxy', slot: 'body', name: 'GALAXY', c: '#170f36', finish: 'satin', style: 'galaxy', cost: 260, req: { cleared: 3 }, quip: 'Sprays in a vacuum. Technically.' },
+  { id: 'body-neon', slot: 'body', name: 'NEON NIGHTS', c: '#1b1424', c2: '#ff3bd4', finish: 'matte', style: 'neon', cost: 320, req: { cleared: 4 }, quip: 'Open all night. Unlike the shop.' },
+  { id: 'body-disco', slot: 'body', name: 'DISCO BALL', c: '#c8cdd4', finish: 'chrome', style: 'disco', cost: 420, req: { cleared: 5 }, quip: 'Throws light on every dirty corner.' },
 
   { id: 'accent-stock', slot: 'accent', name: 'HI-VIS ORANGE', c: '#f26a00', finish: 'satin', cost: 0 },
   { id: 'accent-lime', slot: 'accent', name: 'LIME', c: '#8fe000', finish: 'satin', cost: 50 },
@@ -203,19 +213,60 @@ export const COSMETICS: Cosmetic[] = [
   { id: 'decal-pin', slot: 'decal', name: 'PINSTRIPE', c: '#f0c040', style: 'pin', cost: 90 },
   { id: 'decal-checker', slot: 'decal', name: 'RACE CHECKER', c: '#111111', c2: '#f4f4f0', style: 'checker', cost: 110, req: { cleared: 4 } },
   { id: 'decal-tag', slot: 'decal', name: "INSPECTOR'S TAG", c: '#8fe000', style: 'tag', cost: 0, prestige: true, req: { milestone: 'oncall' } },
+  { id: 'decal-flames', slot: 'decal', name: 'HOT ROD FLAMES', c: '#ff7a12', c2: '#ffe14a', style: 'flames', cost: 120, quip: 'Adds 0 PSI. Feels like 40.' },
+
+  { id: 'hat-none', slot: 'hat', name: 'BAREHEADED', c: '#6a6f75', style: 'none', cost: 0 },
+  { id: 'hat-hard', slot: 'hat', name: 'HARD HAT', c: '#f2c500', style: 'hard', cost: 50, quip: 'Rated for falling swarf.' },
+  { id: 'hat-party', slot: 'hat', name: 'PARTY HAT', c: '#1fb6ff', c2: '#ffd23f', style: 'party', cost: 60, quip: 'Every clean shift is a party.' },
+  { id: 'hat-toque', slot: 'hat', name: 'POM-POM TOQUE', c: '#d42a1e', c2: '#f4f2ea', style: 'toque', cost: 70, quip: 'Lift-line approved.' },
+  { id: 'hat-cone', slot: 'hat', name: 'TRAFFIC CONE', c: '#ff6a13', style: 'cone', cost: 80, quip: 'Wet floor. Probably.' },
+  { id: 'hat-propeller', slot: 'hat', name: 'PROPELLER CAP', c: '#e23b3b', c2: '#2b6fe0', style: 'propeller', cost: 110, quip: 'Spins faster under pressure.' },
+  { id: 'hat-chef', slot: 'hat', name: "CHEF'S TOQUE", c: '#f6f6f2', style: 'chef', cost: 120, quip: 'Tonight: edge grinder au jus.' },
+  { id: 'hat-cowboy', slot: 'hat', name: 'TEN-GALLON', c: '#8a5a2b', style: 'cowboy', cost: 140, quip: 'Ten gallons is well over par.' },
+  { id: 'hat-top', slot: 'hat', name: 'TOP HAT', c: '#1a1a1d', c2: '#a3172a', style: 'top', cost: 160, req: { cleared: 2 }, quip: 'Black tie. Rubber boots.' },
+  { id: 'hat-viking', slot: 'hat', name: 'VIKING HELMET', c: '#9aa1a8', c2: '#efe6cf', style: 'viking', cost: 220, req: { cleared: 5 }, quip: 'Raids the drain trap.' },
+  { id: 'hat-crown', slot: 'hat', name: 'CROWN', c: '#f0c040', style: 'crown', cost: 0, prestige: true, req: { milestone: 'perfect' }, quip: 'Heavy is the head that sprays PERFECT.' },
+
+  { id: 'face-none', slot: 'face', name: 'BARE FACE', c: '#6a6f75', style: 'none', cost: 0 },
+  { id: 'face-googly', slot: 'face', name: 'GOOGLY EYES', c: '#ffffff', style: 'googly', cost: 40, quip: 'They see every missed spot.' },
+  { id: 'face-stache', slot: 'face', name: 'HANDLEBAR', c: '#7a4a22', style: 'stache', cost: 60, quip: 'Waxed. Ironic.' },
+  { id: 'face-3d', slot: 'face', name: '3D GLASSES', c: '#f4f4f0', style: '3d', cost: 70, quip: 'The grime pops right out at you.' },
+  { id: 'face-aviators', slot: 'face', name: 'AVIATORS', c: '#c9a24a', style: 'aviators', cost: 90, quip: 'I feel the need. The need for steam.' },
+  { id: 'face-monocle', slot: 'face', name: 'MONOCLE', c: '#c99a3c', style: 'monocle', cost: 100, quip: 'Quite filthy, old bean.' },
+  { id: 'face-stars', slot: 'face', name: 'STAR SHADES', c: '#ff3aa8', style: 'stars', cost: 110, quip: 'Main character energy.' },
+  { id: 'face-hearts', slot: 'face', name: 'HEART SHADES', c: '#ff2d55', style: 'hearts', cost: 110, quip: 'In love with a clean drain.' },
+  { id: 'face-groucho', slot: 'face', name: 'GROUCHO', c: '#111111', style: 'groucho', cost: 120, quip: 'Nobody will ever know it is you.' },
+  { id: 'face-goggles', slot: 'face', name: 'SKI GOGGLES', c: '#1f63d6', style: 'goggles', cost: 140, req: { cleared: 3 }, quip: 'Bluebird day in the back room.' },
+
+  { id: 'charm-none', slot: 'charm', name: 'NO CHARM', c: '#6a6f75', style: 'none', cost: 0 },
+  { id: 'charm-pine', slot: 'charm', name: 'PINE FRESHENER', c: '#1f8f3a', style: 'pine', cost: 40, quip: 'For the drain trap. Not strong enough.' },
+  { id: 'charm-duck', slot: 'charm', name: 'RUBBER DUCK', c: '#ffd400', style: 'duck', cost: 60, quip: 'Finally, a coworker who likes water.' },
+  { id: 'charm-ski', slot: 'charm', name: 'MINI SKI', c: '#1f63d6', style: 'ski', cost: 70, quip: 'Tuned by hand. Very small hands.' },
+  { id: 'charm-dice', slot: 'charm', name: 'FUZZY DICE', c: '#ff5fa2', style: 'dice', cost: 90, quip: 'Roll for coverage.' },
+  { id: 'charm-cowbell', slot: 'charm', name: 'COWBELL', c: '#c99a3c', style: 'cowbell', cost: 100, quip: 'Needs more of it.' },
+  { id: 'charm-disco', slot: 'charm', name: 'MINI DISCO BALL', c: '#c8cdd4', style: 'disco', cost: 130, req: { cleared: 2 }, quip: 'A pocket-sized Friday.' },
 ];
 export const cosmetic = (id: string) => COSMETICS.find((c) => c.id === id);
-export const STOCK_LOOK: Record<Slot, string> = { body: 'body-stock', accent: 'accent-stock', head: 'head-stock', grip: 'grip-stock', hose: 'hose-stock', decal: 'decal-none' };
+export const STOCK_LOOK: Record<Slot, string> = { body: 'body-stock', accent: 'accent-stock', head: 'head-stock', grip: 'grip-stock', hose: 'hose-stock', decal: 'decal-none', hat: 'hat-none', face: 'face-none', charm: 'charm-none' };
 
-export interface CosSet { id: string; name: string; blurb: string; items: Record<Slot, string>; req?: Req; prestige?: boolean }
+/** A set dresses only the parts it names; anything else stays as it is. */
+export interface CosSet { id: string; name: string; blurb: string; items: Partial<Record<Slot, string>>; req?: Req; prestige?: boolean }
 export const SETS: CosSet[] = [
   { id: 'set-stock', name: 'SHOP ISSUE', blurb: 'What came in the box.', items: STOCK_LOOK },
   { id: 'set-machine', name: 'MATCHED', blurb: 'Same lime as the grinder.', items: { body: 'body-lime', accent: 'accent-stock', head: 'head-stock', grip: 'grip-tape', hose: 'hose-braid', decal: 'decal-stencil' } },
   { id: 'set-rental', name: 'RENTAL FLEET', blurb: 'Hard to lose, harder to break.', items: { body: 'body-yellow', accent: 'accent-blue', head: 'head-bumper', grip: 'grip-stipple', hose: 'hose-blue', decal: 'decal-hazard' } },
   { id: 'set-race', name: 'RACE ROOM', blurb: 'For the team that wants 88° by Friday.', items: { body: 'body-matte', accent: 'accent-red', head: 'head-steel', grip: 'grip-hockey', hose: 'hose-black', decal: 'decal-checker' }, req: { cleared: 4 } },
   { id: 'set-closing', name: 'CLOSING DAY', blurb: 'Brass and leather for the last shift of the season.', items: { body: 'body-gun', accent: 'accent-brass', head: 'head-brass', grip: 'grip-leather', hose: 'hose-steel', decal: 'decal-pin' }, req: { milestone: 'closing' } },
-  { id: 'set-spotless', name: 'SPOTLESS', blurb: 'Earned, not bought.', items: { body: 'body-chrome', accent: 'accent-gold', head: 'head-mirror', grip: 'grip-leather', hose: 'hose-steel', decal: 'decal-tag' }, prestige: true },
+  { id: 'set-spotless', name: 'SPOTLESS', blurb: 'Earned, not bought.', items: { body: 'body-chrome', accent: 'accent-gold', head: 'head-mirror', grip: 'grip-leather', hose: 'hose-steel', decal: 'decal-tag', hat: 'hat-crown' }, prestige: true },
+  { id: 'set-skibum', name: 'SKI BUM', blurb: 'Living in the van, cleaning the grinder for a pass.', items: { body: 'body-rainbow', hat: 'hat-toque', face: 'face-goggles', charm: 'charm-ski', decal: 'decal-flake' } },
+  { id: 'set-rodeo', name: 'RODEO', blurb: 'Eight seconds on the edge grinder.', items: { body: 'body-cow', grip: 'grip-leather', hat: 'hat-cowboy', face: 'face-stache', charm: 'charm-cowbell' } },
+  { id: 'set-hotrod', name: 'HOT ROD', blurb: 'Zero to clean in a quarter mile.', items: { body: 'body-matte', accent: 'accent-red', decal: 'decal-flames', face: 'face-aviators', charm: 'charm-dice' } },
+  { id: 'set-rave', name: 'AFTER HOURS', blurb: 'The lights are off but the party is on.', items: { body: 'body-neon', accent: 'accent-blue', hat: 'hat-party', face: 'face-stars', charm: 'charm-duck' } },
+  { id: 'set-disco', name: 'DISCO INFERNO', blurb: 'Burn, baby, burn. Not the motor.', items: { body: 'body-disco', accent: 'accent-yellow', hat: 'hat-top', face: 'face-hearts', charm: 'charm-disco' } },
 ];
+const setSlots = (s: CosSet) => SLOTS.filter((sl) => s.items[sl]);
+/** Whether the sprayer is already wearing a whole set. */
+export const wearing = (eq: Record<Slot, string>, s: CosSet) => setSlots(s).every((sl) => eq[sl] === s.items[sl]);
 
 export const SET_DISCOUNT = 0.25;
 
@@ -237,7 +288,7 @@ export function buyCosmetic(d: SaveData, id: string) {
 
 /** Unowned items in a set, and the set price for them (a quarter off). */
 export function setQuote(d: SaveData, s: CosSet) {
-  const missing = SLOTS.map((sl) => cosmetic(s.items[sl])!).filter((c) => cosState(d, c) !== 'owned');
+  const missing = setSlots(s).map((sl) => cosmetic(s.items[sl]!)!).filter((c) => cosState(d, c) !== 'owned');
   const locked = missing.filter((c) => cosState(d, c) === 'locked');
   const cost = Math.round(missing.reduce((a, c) => a + c.cost, 0) * (1 - SET_DISCOUNT));
   return { missing, locked, cost, open: !s.prestige && reqMet(d, s.req) && locked.length === 0 };
@@ -263,7 +314,7 @@ export function equip(d: SaveData, id: string) {
 export function equipSet(d: SaveData, id: string) {
   const s = SETS.find((x) => x.id === id);
   if (!s || setQuote(d, s).missing.length) return false;
-  d.eq = { ...s.items };
+  d.eq = { ...d.eq, ...s.items };
   return true;
 }
 

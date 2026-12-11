@@ -1,6 +1,7 @@
 /** Per-frame compositing: art, grime mask, water, wet look, debris, spray, nozzle, inspection. */
-import { Art, LID, UPPER, paintHoseGloss } from './art';
+import { APRON, Art, LID, TAPE, UPPER, paintHoseGloss } from './art';
 import { CELL, DISC, DN, DZ, FC, FH, FW, GH, GW, H, HOUSE, OUTLET, Up, W, MOTOR } from './geom';
+import { FlairState, paintLive, restFlair, stepFlair } from './flair';
 import { NOZ, hosePaint, paintNozzle } from './nozzle';
 import type { Look } from './progress';
 import { JET, FLAT, SHOWER, MIST, CURL, RET, Sim, GRIT } from './sim';
@@ -42,7 +43,17 @@ export class Renderer {
   cv: HTMLCanvasElement;
   g: Ctx;
   art!: Art;
+  /** the whole scene fitted between the top bar and the bottom of the screen */
   fit = 1; ox = 0; oy = 0; dpr = 1; quality = 1;
+  /** camera on top of that: zoom, and the world point at the middle of the fitted scene */
+  zoom = 1; cx = W / 2; cy = H / 2;
+  /** world to screen: screen = t + world * scale */
+  scale = 1; tx = 0; ty = 0;
+  vw = 1; vh = 1;
+  /** screen space kept clear for the top bar and the home indicator */
+  inset = { top: 0, bottom: 0 };
+  private apronP: CanvasPattern | null = null;
+  private tapeP: CanvasPattern | null = null;
   private grimeC: HTMLCanvasElement; private grimeG: Ctx; private grimeI: ImageData; private grime32: Uint32Array;
   private upC: HTMLCanvasElement; private upG: Ctx; private upI: ImageData; private up32: Uint32Array;
   private discGC: HTMLCanvasElement; private discGG: Ctx; private discI: ImageData; private disc32: Uint32Array;
@@ -53,6 +64,9 @@ export class Renderer {
   private noz: HTMLCanvasElement[] = [];
   private look: Look | null = null;
   private hoseP: ReturnType<typeof hosePaint> | null = null;
+  /** googly pupils, propeller and charm: they wobble with the sprayer */
+  private flair: FlairState = restFlair();
+  private fv = { x: 0, y: 0, px: NaN, py: 0 };
   /** raking light sweep, seconds since it was switched on (Infinity when off) */
   rakeT = Infinity;
   private resC: HTMLCanvasElement | null = null;
@@ -84,6 +98,10 @@ export class Renderer {
 
   setArt(art: Art) {
     this.art = art;
+    const unit = new DOMMatrix().scale(1 / art.scale);
+    this.apronP = this.g.createPattern(art.apron, 'repeat');
+    this.apronP?.setTransform(unit);
+    this.tapeP = this.g.createPattern(art.tape, 'repeat-y');
     if (!this.wetC) {
       [this.wetC, this.wetG] = canvas(art.wet.width, art.wet.height);
       [this.discC, this.discCG] = canvas(art.disc.width, art.disc.height);
@@ -100,17 +118,46 @@ export class Renderer {
   }
 
   resize() {
-    const vw = window.innerWidth, vh = window.innerHeight;
+    const vw = (this.vw = window.innerWidth), vh = (this.vh = window.innerHeight);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2) * this.quality;
     this.cv.width = Math.round(vw * this.dpr);
     this.cv.height = Math.round(vh * this.dpr);
-    this.fit = Math.min(vw / W, vh / H);
+    const top = this.inset.top, room = Math.max(1, vh - top - this.inset.bottom);
+    this.fit = Math.min(vw / W, room / H);
     this.ox = (vw - W * this.fit) / 2;
-    this.oy = (vh - H * this.fit) / 2;
+    // spare height goes mostly below the machine, where the thumbs are
+    this.oy = top + (room - H * this.fit) * 0.3;
+    this.look3();
   }
 
-  toWorld(cx: number, cy: number) {
-    return { x: (cx - this.ox) / this.fit, y: (cy - this.oy) / this.fit };
+  /** Point the camera: zoom z, centred on world (x, y), held inside the scene. */
+  setCamera(z: number, x: number, y: number) {
+    this.zoom = z = clamp(z, 1, ZOOM_MAX);
+    const hw = W / (2 * z), hh = H / (2 * z);
+    this.cx = clamp(x, hw, W - hw);
+    this.cy = clamp(y, hh, H - hh);
+    this.look3();
+  }
+  private look3() {
+    this.scale = this.fit * this.zoom;
+    this.tx = this.ox + (W / 2) * this.fit - this.cx * this.scale;
+    this.ty = this.oy + (H / 2) * this.fit - this.cy * this.scale;
+  }
+  /** The camera centre that puts world point (px, py) at screen (sx, sy) at zoom z. */
+  centreFor(z: number, px: number, py: number, sx: number, sy: number) {
+    const s = this.fit * z;
+    return { x: px - (sx - this.ox - (W / 2) * this.fit) / s, y: py - (sy - this.oy - (H / 2) * this.fit) / s };
+  }
+
+  toWorld(sx: number, sy: number) {
+    return { x: (sx - this.tx) / this.scale, y: (sy - this.ty) / this.scale };
+  }
+  toScreen(wx: number, wy: number) {
+    return { x: this.tx + wx * this.scale, y: this.ty + wy * this.scale };
+  }
+  /** The world rectangle the screen shows. */
+  view() {
+    return { x0: -this.tx / this.scale, y0: -this.ty / this.scale, x1: (this.vw - this.tx) / this.scale, y1: (this.vh - this.ty) / this.scale };
   }
 
   // ---------------------------------------------------------------- grime images
@@ -303,13 +350,23 @@ export class Renderer {
 
   // -------------------------------------------------------------------------- draw
   draw(f: Frame) {
-    const g = this.g, art = this.art, sim = f.sim, k = this.dpr * this.fit;
+    const g = this.g, art = this.art, sim = f.sim, k = this.dpr * this.scale, v = this.view();
     this.frameNo++;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#8f908c';
-    g.fillRect(0, 0, this.cv.width, this.cv.height);
-    g.setTransform(k, 0, 0, k, this.ox * this.dpr, this.oy * this.dpr);
+    g.setTransform(k, 0, 0, k, this.tx * this.dpr, this.ty * this.dpr);
     g.imageSmoothingEnabled = true;
+    // the shop floor runs on past the scene: bare concrete, and the floor tape down both sides
+    if (v.x0 < 0 || v.y0 < 0 || v.x1 > W || v.y1 > H) {
+      g.fillStyle = this.apronP ?? '#9a9b97';
+      g.fillRect(v.x0 - 1, v.y0 - 1, v.x1 - v.x0 + 2, v.y1 - v.y0 + 2);
+      if (this.tapeP)
+        for (const x of [12, 786]) {
+          // tape stripes repeat every 34; the scene's tape starts at y = -20
+          this.tapeP.setTransform(new DOMMatrix().translate(x, -20 - TAPE.h * 4).scale(1 / art.scale));
+          g.fillStyle = this.tapeP;
+          if (v.y0 < 0) g.fillRect(x, v.y0 - 1, TAPE.w, -v.y0 + 1.5);
+          if (v.y1 > H) g.fillRect(x, H - 0.5, TAPE.w, v.y1 - H + 1.5);
+        }
+    }
     g.drawImage(art.base, 0, 0, W, H);
 
     if (sim) {
@@ -340,12 +397,15 @@ export class Renderer {
     this.drawLid(g, f.lid);
     if (sim) this.drawSpray(g, sim, f);
     if (sim && this.rakeT !== Infinity && !f.inspect) this.drawRake(g, f.dt);
-    if (f.nozzle.visible > 0.01) this.drawNozzle(g, f.nozzle);
+    if (f.nozzle.visible > 0.01) {
+      if (sim && !f.inspect) this.drawDisco(g, f.nozzle, f.time);
+      this.drawNozzle(g, f.nozzle, f.dt);
+    }
     if (f.nozzle.reticle > 0.01 && !f.inspect) this.drawReticle(g, f.nozzle);
     if (f.inspect) this.drawInspect(g, f.inspect);
     if (f.blackout > 0) {
       g.fillStyle = `rgba(3,4,6,${f.blackout})`;
-      g.fillRect(-this.ox / this.fit - 2, -this.oy / this.fit - 2, W + (2 * this.ox) / this.fit + 4, H + (2 * this.oy) / this.fit + 4);
+      g.fillRect(v.x0 - 2, v.y0 - 2, v.x1 - v.x0 + 4, v.y1 - v.y0 + 4);
     }
   }
 
@@ -577,7 +637,28 @@ export class Renderer {
     }
   }
 
-  private drawNozzle(g: Ctx, n: NozzleState) {
+  /** A disco sprayer throws light round the machine. */
+  private drawDisco(g: Ctx, n: NozzleState, t: number) {
+    const look = this.look;
+    if (!look) return;
+    const ball = look.body.style === 'disco', mini = look.charm.style === 'disco';
+    if (!ball && !mini) return;
+    const cols = ['255,255,255', '255,255,255', '255,122,217', '122,240,255', '255,242,122'];
+    const cx = n.gx - 40, cy = n.gy - 300, count = ball ? 26 : 10;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.39996 + t * (ball ? 0.32 : 0.5), r = 70 + ((i * 97) % 330);
+      const x = cx + Math.cos(a) * r * 1.15, y = cy + Math.sin(a) * r * 0.85;
+      if (x < 0 || x > W || y < 0 || y > H) continue;
+      const tw = 0.55 + 0.45 * Math.sin(t * 3 + i * 1.7);
+      g.fillStyle = `rgba(${cols[i % cols.length]},${(ball ? 0.2 : 0.14) * tw * n.visible})`;
+      g.beginPath(); g.ellipse(x, y, 4 + (i % 3) * 1.6, 3 + (i % 2) * 1.4, a, 0, TAU); g.fill();
+    }
+    g.restore();
+  }
+
+  private drawNozzle(g: Ctx, n: NozzleState, dt: number) {
     g.save();
     g.globalAlpha = Math.min(1, n.visible);
     {
@@ -585,7 +666,7 @@ export class Renderer {
       const a = n.angle + Math.PI / 2, c = Math.cos(a), s = Math.sin(a), k = n.scale;
       const at = (lx: number, ly: number): [number, number] => [n.gx + (lx * c - ly * s) * k, n.gy + (lx * s + ly * c) * k];
       const [x0, y0] = at(52, 290), [x1, y1] = at(120, 420);
-      const ex = Math.max(W + 70, x1 + 60), ey = H + 110;
+      const ex = Math.max(W + 70, x1 + 60), ey = Math.max(H + 110, this.view().y1 + 90);
       g.lineCap = 'round';
       g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x1, y1, ex - 40, y1 + (ey - y1) * 0.45, ex, ey);
       const hp = this.hoseP ?? { edge: '#143d1f', body: '#1f6b34', hi: 'rgba(140,220,150,0.3)', rib: '', style: 'garden' };
@@ -597,7 +678,23 @@ export class Renderer {
     g.translate(n.gx, n.gy);
     g.rotate(n.angle + Math.PI / 2);
     g.scale(n.scale, n.scale);
+    // the operator's sleeve carries on below the sprite, so a tall screen never shows where the arm stops
+    g.fillStyle = lin2(g);
+    g.beginPath(); g.moveTo(-91, 306); g.lineTo(40, 306); g.lineTo(70, 1100); g.lineTo(-130, 1100); g.closePath(); g.fill();
     g.drawImage(this.noz[n.firing ? 1 : 0], -NOZ.px, -NOZ.py, NOZ.w, NOZ.h);
+    if (this.look) {
+      // the sprayer's acceleration shakes the googly eyes and swings the charm
+      const v = this.fv;
+      if (dt > 0) {
+        if (Number.isNaN(v.px)) { v.px = n.gx; v.py = n.gy; }
+        const vx = (n.gx - v.px) / dt, vy = (n.gy - v.py) / dt;
+        const ax = clamp((vx - v.x) / dt, -4000, 4000), ay = clamp((vy - v.y) / dt, -4000, 4000);
+        v.x += (vx - v.x) * Math.min(1, dt * 20); v.y += (vy - v.y) * Math.min(1, dt * 20);
+        v.px = n.gx; v.py = n.gy;
+        stepFlair(this.flair, dt, n.angle + Math.PI / 2, ax * 0.5, ay * 0.5, n.firing ? 26 + 14 * n.pressure : 2.5);
+      }
+      paintLive(g, this.look, this.flair);
+    }
     g.restore();
   }
 
@@ -626,14 +723,14 @@ export class Renderer {
     gr.addColorStop(1, 'rgba(255,255,255,0)');
     rg.fillStyle = gr;
     rg.fillRect(ins.beamX / 2 - 70, ins.beamY / 2 - 70, 140, 140);
-    const mx = this.ox / this.fit + 4, my = this.oy / this.fit + 4;
+    const v = this.view();
     if (ins.dark > 0) {
       const d = g.createRadialGradient(ins.beamX, ins.beamY, 20, ins.beamX, ins.beamY, 230);
       d.addColorStop(0, 'rgba(6,8,12,0)');
       d.addColorStop(0.45, `rgba(6,8,12,${0.25 * ins.dark})`);
       d.addColorStop(1, `rgba(6,8,12,${0.8 * ins.dark})`);
       g.fillStyle = d;
-      g.fillRect(-mx, -my, W + mx * 2, H + my * 2);
+      g.fillRect(v.x0 - 4, v.y0 - 4, v.x1 - v.x0 + 8, v.y1 - v.y0 + 8);
       const wm = g.createRadialGradient(ins.beamX, ins.beamY, 0, ins.beamX, ins.beamY, 150);
       wm.addColorStop(0, `rgba(255,244,214,${0.16 * ins.dark})`);
       wm.addColorStop(1, 'rgba(255,244,214,0)');
@@ -652,6 +749,15 @@ export class Renderer {
     g.drawImage(this.tmpC, 0, 0);
     g.globalAlpha = 1;
   }
+}
+
+export const ZOOM_MAX = 3;
+
+/** The charcoal shop-fleece sleeve, as painted on the sprite's cuff. */
+function lin2(g: Ctx) {
+  const gr = g.createLinearGradient(-86, 0, 40, 0);
+  gr.addColorStop(0, '#101214'); gr.addColorStop(0.35, '#3a3f45'); gr.addColorStop(0.6, '#2a2e33'); gr.addColorStop(1, '#0b0c0e');
+  return gr;
 }
 
 /** Colour of one grime cell: thin film under sludge, lit from the upper left. */

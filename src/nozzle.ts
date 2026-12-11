@@ -3,22 +3,23 @@
  * trigger, orange quick-connect. Every visible part takes its colour and finish
  * from the equipped Look; the stock look paints exactly as it always has.
  */
+import { FlairState, paintFlair, paintLive, paintSkin, restFlair } from './flair';
+import { Stops, lin, lit, rgb, tone } from './paint';
 import type { Cosmetic, Finish, Look } from './progress';
 import { TAU } from './util';
 
+export { lit };
 type Ctx = CanvasRenderingContext2D;
 export const NOZ = { w: 300, h: 560, px: 150, py: 250, tip: 212 }; // sprite size, pivot, pivot-to-tip
-
-const lin = (g: Ctx, x0: number, y0: number, x1: number, y1: number, stops: [number, string][]) => {
-  const gr = g.createLinearGradient(x0, y0, x1, y1);
-  for (const [o, c] of stops) gr.addColorStop(o, c);
-  return gr;
-};
 
 /** Tapered tube from (y0, half-width w0) to (y1, half-width w1), lit like a cylinder. */
 function tube(g: Ctx, y0: number, w0: number, y1: number, w1: number, stops: [number, string][], r = 4) {
   const wm = Math.max(w0, w1);
   g.fillStyle = lin(g, -wm, 0, wm, 0, stops);
+  tubePath(g, y0, w0, y1, w1, r);
+  g.fill();
+}
+function tubePath(g: Ctx, y0: number, w0: number, y1: number, w1: number, r = 4) {
   g.beginPath();
   g.moveTo(-w0 + r, y0);
   g.lineTo(w0 - r, y0);
@@ -29,7 +30,6 @@ function tube(g: Ctx, y0: number, w0: number, y1: number, w1: number, stops: [nu
   g.quadraticCurveTo(-w1, y1, -w1, y1 - r);
   g.lineTo(-w0, y0 + r);
   g.quadraticCurveTo(-w0, y0, -w0 + r, y0);
-  g.fill();
 }
 
 const GREY: [number, string][] = [[0, '#3f4347'], [0.16, '#7d8288'], [0.36, '#c9cdd1'], [0.5, '#a6abb0'], [0.78, '#6a6f75'], [1, '#2e3135']];
@@ -38,19 +38,6 @@ const ORANGE: [number, string][] = [[0, '#8f3300'], [0.2, '#f26a00'], [0.4, '#ff
 const SKIN: [number, string][] = [[0, '#9a5d41'], [0.22, '#d9a07d'], [0.5, '#f0c6a8'], [0.78, '#d39876'], [1, '#93573c']];
 
 // ---------------------------------------------------------------- colour
-type Stops = [number, string][];
-const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-const css = (c: number[]) => `rgb(${c.map((v) => Math.round(Math.max(0, Math.min(255, v)))).join(',')})`;
-/** k < 1 darkens toward black; k > 1 lifts toward white by k - 1. */
-const tone = (hex: string, k: number) => { const c = rgb(hex); return css(k <= 1 ? c.map((v) => v * k) : c.map((v) => v + (255 - v) * (k - 1))); };
-const SHAPES: Record<Finish, [number, number][]> = {
-  satin: [[0, 0.38], [0.16, 0.76], [0.36, 1.35], [0.5, 1], [0.78, 0.64], [1, 0.3]],
-  matte: [[0, 0.5], [0.22, 0.82], [0.42, 1.1], [0.58, 0.95], [0.82, 0.7], [1, 0.45]],
-  metal: [[0, 0.32], [0.12, 0.78], [0.27, 1.55], [0.34, 1.05], [0.5, 1.22], [0.64, 0.72], [0.8, 1.3], [1, 0.3]],
-  chrome: [[0, 0.12], [0.09, 1.9], [0.2, 0.36], [0.36, 1.75], [0.48, 0.22], [0.55, 1.45], [0.72, 1], [0.88, 0.38], [1, 0.1]],
-};
-/** Cylinder lighting for a colour and finish. */
-export const lit = (hex: string, f: Finish = 'satin'): Stops => SHAPES[f].map(([o, k]) => [o, tone(hex, k)]);
 const isStock = (c: Cosmetic) => c.id.endsWith('-stock');
 const bodyStops = (c: Cosmetic) => (isStock(c) ? GREY : lit(c.c, c.finish));
 const accentStops = (c: Cosmetic, pressed = false): Stops =>
@@ -143,6 +130,26 @@ function paintDecal(g: Ctx, d: Cosmetic) {
     g.strokeStyle = d.c; g.lineWidth = 1.8;
     arm();
     g.restore();
+  } else if (d.style === 'flames') {
+    // hot-rod licks running from the housing up the barrel toward the head, red-tipped with a yellow core
+    const licks: [number, number, number][] = [[-27, 50, 7], [-15, 84, -7], [-2, 64, 6], [11, 100, -8], [24, 70, 7], [34, 46, -5]];
+    const flame = (k: number, y0: number) => {
+      g.beginPath();
+      g.moveTo(-42, 12); g.lineTo(-42, y0);
+      licks.forEach(([x, len, curl], i) => {
+        const next = licks[i + 1]?.[0] ?? 44, vx = (x + next) / 2, L = len * k;
+        g.quadraticCurveTo(x - 7 * k, y0 - L * 0.55, x + curl, y0 - L);
+        g.quadraticCurveTo(x + 6 * k, y0 - L * 0.4, vx, y0 - 3);
+      });
+      g.lineTo(44, 12); g.closePath();
+    };
+    const gr = g.createLinearGradient(0, 4, 0, -104);
+    gr.addColorStop(0, d.c2 ?? '#ffe14a'); gr.addColorStop(0.4, d.c); gr.addColorStop(1, '#c8200e');
+    flame(1, -4);
+    g.fillStyle = gr; g.fill();
+    g.strokeStyle = 'rgba(20,8,0,0.6)'; g.lineWidth = 1.3; g.stroke();
+    flame(0.5, -2);
+    g.fillStyle = d.c2 ?? '#ffe14a'; g.fill();
   } else if (d.style === 'tag') {
     g.save();
     g.translate(0, -26);
@@ -210,7 +217,8 @@ function paintHead(g: Ctx, head: Cosmetic) {
   }
 }
 
-export interface PaintOpts { look: Look; hand?: boolean }
+/** `live`: draw the moving flair in this state; null leaves it to the renderer. */
+export interface PaintOpts { look: Look; hand?: boolean; live?: FlairState | null }
 
 export function paintNozzle(scale: number, pressed: boolean, opts: PaintOpts): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -219,12 +227,12 @@ export function paintNozzle(scale: number, pressed: boolean, opts: PaintOpts): H
   const g = c.getContext('2d')!;
   g.scale(scale, scale);
   g.translate(NOZ.px, NOZ.py);
-  drawNozzle(g, scale, pressed, opts);
+  drawNozzle(g, scale, pressed, { ...opts, live: null });
   return c;
 }
 
 /** Paint the sprayer at the current transform (pivot at the origin, tip up). */
-export function drawNozzle(g: Ctx, scale: number, pressed: boolean, { look, hand = true }: PaintOpts) {
+export function drawNozzle(g: Ctx, scale: number, pressed: boolean, { look, hand = true, live = restFlair() }: PaintOpts) {
   g.save();
   g.lineJoin = 'round';
   g.lineCap = 'round';
@@ -259,6 +267,7 @@ export function drawNozzle(g: Ctx, scale: number, pressed: boolean, { look, hand
   tube(g, -130, 22, 30, 33, BODY, 8);
   g.restore();
   tube(g, -130, 22, 30, 33, BODY, 8);
+  paintSkin(g, look.body, () => tubePath(g, -130, 22, 30, 33, 8), 33, -131, 31, scale);
   // moulded top rib and parting seam
   g.fillStyle = 'rgba(255,255,255,0.20)';
   g.beginPath(); g.moveTo(-9, -126); g.lineTo(-3, -126); g.lineTo(-6, 16); g.lineTo(-16, 16); g.closePath(); g.fill();
@@ -276,6 +285,7 @@ export function drawNozzle(g: Ctx, scale: number, pressed: boolean, { look, hand
   // rear housing: rounded grey shell with a dark rubber saddle either side
   g.fillStyle = lin(g, -37, 0, 37, 0, BODY);
   g.beginPath(); g.roundRect(-37, -4, 74, 86, [22, 22, 30, 30]); g.fill();
+  paintSkin(g, look.body, () => { g.beginPath(); g.roundRect(-37, -4, 74, 86, [22, 22, 30, 30]); }, 37, -5, 83, scale, 1);
   g.fillStyle = lin(g, -37, 0, 37, 0, isStock(look.grip) ? DARK : lit(look.grip.c, look.grip.style === 'leather' ? 'satin' : 'matte'));
   g.beginPath(); g.moveTo(-37, 30); g.quadraticCurveTo(-20, 36, -19, 82); g.lineTo(-30, 80); g.quadraticCurveTo(-37, 70, -37, 54); g.closePath(); g.fill();
   g.beginPath(); g.moveTo(37, 30); g.quadraticCurveTo(20, 36, 19, 82); g.lineTo(30, 80); g.quadraticCurveTo(37, 70, 37, 54); g.closePath(); g.fill();
@@ -315,7 +325,8 @@ export function drawNozzle(g: Ctx, scale: number, pressed: boolean, { look, hand
   g.lineWidth = 1.4;
   for (const y of [-4, 3, 10, 17, 24]) { g.beginPath(); g.moveTo(-2, y); g.lineTo(10, y); g.stroke(); }
   g.restore();
-  if (!hand) { g.restore(); return; }
+  paintFlair(g, look);
+  if (!hand) { if (live) paintLive(g, look, live); g.restore(); return; }
 
   // bare hand: palm and thumb on the left, fingers wrapped round the grip on the right
   g.save();
@@ -398,5 +409,6 @@ export function drawNozzle(g: Ctx, scale: number, pressed: boolean, { look, hand
   g.strokeStyle = 'rgba(0,0,0,0.5)';
   g.lineWidth = 1.5;
   g.beginPath(); g.moveTo(-84, 286); g.quadraticCurveTo(-24, 302, 39, 284); g.stroke();
+  if (live) paintLive(g, look, live);
   g.restore();
 }

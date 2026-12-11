@@ -30,13 +30,17 @@ export interface SaveData {
   owned: string[];
   eq: Record<Slot, string>;
   career: Career;
+  board: BoardSave;
 }
+/** Leaderboard identity: a random id that never leaves this browser except to post, the name shown, and the public tag the board knows it by. */
+export interface BoardSave { id: string; name: string; tag: string; sent: Record<number, number> }
 const KEY = 'swarf.v1';
 
 export function freshSave(): SaveData {
   return {
     best: {}, muted: false, seenHelp: false, rec: {}, credits: 0, earned: 0, up: {}, owned: [], eq: { ...STOCK_LOOK },
     career: { plays: 0, streak: 0, bestStreak: 0, perfects: 0, milestones: [] },
+    board: { id: '', name: '', tag: '', sent: {} },
   };
 }
 
@@ -95,6 +99,14 @@ export function loadSave(): SaveData {
             const c = cosmetic(p.eq[s]);
             if (c && c.slot === s && (d.owned.includes(c.id) || (c.cost === 0 && !c.prestige))) d.eq[s] = c.id;
           }
+        if (p.board && typeof p.board === 'object') {
+          const b = p.board, str = (v: unknown, re: RegExp) => (typeof v === 'string' && re.test(v) ? v : '');
+          d.board.id = str(b.id, /^[0-9a-f-]{36}$/i);
+          d.board.name = d.board.id ? str(b.name, /^[A-Z0-9 .\-]{2,12}$/) : '';
+          d.board.tag = d.board.id ? str(b.tag, /^[0-9a-f]{12}$/) : '';
+          if (b.sent && typeof b.sent === 'object' && d.board.tag)
+            for (const s of SHIFTS) { const v = num(b.sent[s.id], 0, 1e5); if (v) d.board.sent[s.id] = v; }
+        }
         if (typeof p.credits === 'number') {
           d.credits = num(p.credits, 0, 1e7);
           d.earned = num(p.earned, d.credits, 1e8);
