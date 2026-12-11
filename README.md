@@ -8,8 +8,9 @@ Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when 
 
 | | Touch (iPad) | Mouse / keyboard |
 |---|---|---|
-| Spray | Touch and hold, drag to aim (the water lands just above your finger) | Hold left button, move to aim |
-| Move in close | Hold still while spraying | Same |
+| Aim | Right thumb: drag anywhere to move the aim mark | Move the mouse |
+| Spray | Left thumb on the pressure bar, bottom left. Higher is harder and uses more water | Hold left button |
+| Move in close | Hold the aim still while spraying | Same |
 | Pattern | Tap the dial (right edge) | Click the dial, `1`–`4`, or `Space` to cycle |
 | Jog the disc a quarter turn | Twist two fingers | `Q` / `E` |
 | Pause | Menu button, top left | `Esc` |

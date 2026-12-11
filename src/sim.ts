@@ -32,6 +32,7 @@ export interface SprayInput {
   nx: number; ny: number; // nozzle tip
   hn: number; // nozzle height above the pan
   pattern: number;
+  pressure?: number; // trigger squeeze 0..1, full when omitted
 }
 
 export interface SprayHit {
@@ -256,12 +257,13 @@ export class Sim {
     const d3 = Math.hypot(dh, s.hn), elev = Math.atan2(s.hn, dh);
     const q = d3 / P.reach, fall = 1 / (1 + q * q * q);
     const a = (P.a0 + P.as * d3) / Math.max(Math.sin(elev), 0.45), b = P.b0 + P.bs * d3;
-    const strength = P.power * fall;
+    const pr = s.pressure ?? 1, gpm = P.gpm * pr;
+    const strength = P.power * fall * pr;
     hit.a = a; hit.b = b; hit.ux = dx; hit.uy = dy; hit.d3 = d3; hit.elev = elev; hit.strength = strength;
     const soft = s.pattern >= SHOWER;
     const sumProf = (Math.PI * a * b) / (FC * FC) * (soft ? 0.775 : 0.5);
-    const wadd = (P.gpm * VOL * dt) / sumProf;
-    this.gallons += (P.gpm * dt) / 60;
+    const wadd = (gpm * VOL * dt) / sumProf;
+    this.gallons += (gpm * dt) / 60;
     const filmRate = FILM_RATE * (s.pattern === MIST ? 3.5 : 1) * dt, pasteRate = PASTE_RATE * dt;
     const jet = s.pattern === JET;
     const rustOK = jet && d3 < RUST_RANGE, holeOK = jet && elev > ELEV_HOLE;

@@ -34,9 +34,9 @@ let report: Report | null = null;
 let showPct = false;
 
 // aim and nozzle
-const aim = { x: 420, y: 620, px: 420, py: 620, speed: 0, down: false };
+const aim = { x: 420, y: 620, px: 420, py: 620, speed: 0, down: false, pressure: 1, touch: false };
 let reach = 0;
-const noz: NozzleState = { gx: NOZZLE_HOME.x, gy: NOZZLE_HOME.y, angle: -1.9, scale: 1, tipX: 0, tipY: 0, tx: 420, ty: 620, firing: false, pattern, visible: 0 };
+const noz: NozzleState = { gx: NOZZLE_HOME.x, gy: NOZZLE_HOME.y, angle: -1.9, scale: 1, tipX: 0, tipY: 0, tx: 420, ty: 620, firing: false, pattern, visible: 0, pressure: 1, reticle: 0 };
 const spray: SprayInput = { on: false, tx: 0, ty: 0, nx: 0, ny: 0, hn: 300, pattern };
 
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* unsupported */ } };
@@ -74,7 +74,7 @@ function showIntro() {
   introEl.append(sm, document.createTextNode(s.log));
   if (!save.seenHelp) {
     const em = document.createElement('em');
-    em.textContent = 'HOLD TO SPRAY. THE WATER LANDS JUST ABOVE YOUR FINGER. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
+    em.textContent = aim.touch ? 'RIGHT THUMB: DRAG TO AIM. LEFT THUMB: PRESSURE BAR TO SPRAY. HOLD THE AIM STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.' : 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
     introEl.append(em);
   }
   introEl.className = '';
@@ -142,6 +142,8 @@ function syncChrome() {
   const playing = mode === 'play' || mode === 'opening';
   hud.hidden = !(playing || mode === 'inspect' || mode === 'trip');
   $('done').hidden = $('dial').hidden = mode !== 'play';
+  $('trig').hidden = mode !== 'play' || !aim.touch;
+  if (mode !== 'play') aim.down = false;
   titleUi.hidden = mode !== 'title';
   $('logBtn').hidden = currentShift(save) === 0 && !save.best[1];
   $('tap').textContent = `SHIFT ${SHIFTS[shiftIdx].id} OF ${SHIFTS.length}  ·  TAP TO LIFT THE LID`;
@@ -250,6 +252,8 @@ function updateNozzle(dt: number, active: boolean) {
   spray.tx = noz.tx; spray.ty = noz.ty; spray.nx = noz.tipX; spray.ny = noz.tipY;
   spray.hn = lerp(300, 170, e);
   spray.pattern = pattern;
+  spray.pressure = noz.pressure = aim.pressure;
+  noz.reticle += ((active && aim.touch ? 1 : 0) - noz.reticle) * Math.min(1, dt * 8);
 }
 
 const idle = { spray: { firing: false, pattern: 0 as 0 | 1 | 2 | 3, intensity: 0, steel: 0, paint: 0, rubber: 0, concrete: 0, water: 0, gunk: 0, sizzle: 0 }, drainFlow: 0, floorDrainFlow: 0, clogged: false, backup: 0 };
@@ -334,7 +338,7 @@ function frame(now: number) {
 }
 
 // ----------------------------------------------------------------------- input
-const pointers = new Map<number, { x: number; y: number }>();
+const pointers = new Map<number, { x: number; y: number; t: number }>();
 let twistRef = 0;
 const twistAngle = () => {
   const [a, b] = [...pointers.values()];
@@ -344,28 +348,42 @@ function jog(dir: number) {
   if (mode !== 'play' || !sim || paused) return;
   if (sim.jog(dir)) { audio.jog(); buzz(18); R.jogGlow = 1; R.jogDir = dir; }
 }
-/** On touch the spray lands this far (CSS px) above the fingertip, so the finger never hides the work. */
-const TOUCH_LIFT = 96;
 function setAim(e: PointerEvent) {
-  const p = R.toWorld(e.clientX, e.clientY - (e.pointerType === 'touch' ? TOUCH_LIFT : 0));
+  const p = R.toWorld(e.clientX, e.clientY);
   aim.x = clamp(p.x, 0, W); aim.y = clamp(p.y, 0, H);
+}
+/** Two-thumb touch: the right thumb drags the aim mark like a trackpad, so no finger covers the work. */
+const trig = $('trig'), trigFill = $('trigFill');
+function touchMode() {
+  if (aim.touch) return;
+  aim.touch = true;
+  trig.hidden = mode !== 'play';
+}
+if (matchMedia('(pointer: coarse)').matches) touchMode();
+function dragAim(e: PointerEvent, p: { x: number; y: number; t: number }) {
+  const a = R.toWorld(p.x, p.y), b = R.toWorld(e.clientX, e.clientY);
+  const dt = Math.max(1, e.timeStamp - p.t), sp = (Math.hypot(e.clientX - p.x, e.clientY - p.y) / dt) * 1000;
+  const gain = 1.5 + 1.5 * clamp((sp - 120) / 700); // slow is precise, a flick crosses the machine
+  aim.x = clamp(aim.x + (b.x - a.x) * gain, 30, W - 30);
+  aim.y = clamp(aim.y + (b.y - a.y) * gain, 60, 940);
 }
 cv.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   audio.start();
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   try { cv.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+  if (e.pointerType === 'touch') touchMode();
   if (mode === 'title') { go(shiftIdx); return; }
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 1) { setAim(e); aim.px = aim.x; aim.py = aim.y; aim.down = true; }
-  else { aim.down = false; if (pointers.size === 2) twistRef = twistAngle(); }
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+  if (e.pointerType === 'touch') { if (pointers.size === 2) twistRef = twistAngle(); return; }
+  if (pointers.size === 1) { setAim(e); aim.px = aim.x; aim.py = aim.y; aim.pressure = 1; aim.down = true; }
 });
 cv.addEventListener('pointermove', (e) => {
   const p = pointers.get(e.pointerId);
   if (!p) { if (e.pointerType === 'mouse') setAim(e); return; }
-  p.x = e.clientX; p.y = e.clientY;
-  if (pointers.size === 1) setAim(e);
-  else if (pointers.size === 2) {
+  if (pointers.size === 1) e.pointerType === 'touch' ? dragAim(e, p) : setAim(e);
+  p.x = e.clientX; p.y = e.clientY; p.t = e.timeStamp;
+  if (pointers.size === 2) {
     let d = twistAngle() - twistRef;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     if (Math.abs(d) > 0.36) { jog(d > 0 ? 1 : -1); twistRef = twistAngle(); }
@@ -373,10 +391,35 @@ cv.addEventListener('pointermove', (e) => {
 });
 const lift = (e: PointerEvent) => {
   pointers.delete(e.pointerId);
-  aim.down = false; // after a twist the remaining finger has to press again
+  if (e.pointerType !== 'touch') aim.down = false;
 };
 cv.addEventListener('pointerup', lift);
 cv.addEventListener('pointercancel', lift);
+
+// left thumb: the pressure bar. Touch to spray; higher on the bar is harder.
+let trigId = -1;
+function setTrig(e: PointerEvent | null) {
+  let p = 0;
+  if (e) {
+    const r = trig.getBoundingClientRect();
+    p = 0.35 + 0.65 * clamp((r.bottom - 60 - e.clientY) / (r.height - 120));
+    aim.pressure = p;
+  }
+  aim.down = !!e && mode === 'play' && !paused;
+  trigFill.style.height = Math.round(p * 100) + '%';
+}
+trig.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.start();
+  if (trigId !== -1) return;
+  trigId = e.pointerId;
+  try { trig.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+  setTrig(e);
+});
+trig.addEventListener('pointermove', (e) => { if (e.pointerId === trigId) setTrig(e); });
+const release = (e: PointerEvent) => { if (e.pointerId === trigId) { trigId = -1; setTrig(null); } };
+trig.addEventListener('pointerup', release);
+trig.addEventListener('pointercancel', release);
 cv.addEventListener('contextmenu', (e) => e.preventDefault());
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick'])
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
