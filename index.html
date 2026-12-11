@@ -32,7 +32,13 @@
     <span id="pct" hidden></span>
     <button id="done">DONE</button>
   </div>
-  <div id="trig" hidden aria-label="Trigger pressure"><i><b id="trigFill"></b></i><span>PRESSURE</span></div>
+  <div id="trig" hidden aria-label="Pressure lever: slide up for more pressure">
+    <div class="lever">
+      <output id="trigPsi">IDLE</output>
+      <div class="rail"><b id="trigFill"></b><i class="ticks"></i><small class="hi">MAX</small><small class="lo">LOW</small></div>
+      <span id="trigKnob"><em></em><em></em><em></em></span>
+    </div>
+  </div>
   <div id="jogs" hidden><button id="jogL" aria-label="Jog disc back">&#8634;</button><span>JOG DISC</span><button id="jogR" aria-label="Jog disc forward">&#8635;</button></div>
   <button id="dial" aria-label="Spray pattern">
     <svg viewBox="-40 -40 80 80" width="72" height="72" aria-hidden="true">
@@ -81,7 +87,7 @@
     <button data-act="sound" id="soundBtn">SOUND ON</button>
     <button data-act="full" id="fullBtn">FULL SCREEN</button>
     <dl id="controls">
-      <dt>Spray</dt><dd>Keep both thumbs below the machine. Right thumb drags to move the aim mark. Left thumb on the pressure bar sprays: higher is harder and uses more water. Hold the aim still to move in close.</dd>
+      <dt>Spray</dt><dd>Keep both thumbs below the machine. Right thumb drags the aim mark and sprays a gentle stream while it is down. Left thumb on the pressure lever adds power: slide up for harder water, which uses more of it. Hold the aim still to move in close.</dd>
       <dt>Pattern</dt><dd>Tap the dial. JET strips paste and rust at close range. FLAT covers ground. SHOWER flushes loose debris to the drain. MIST rinses film.</dd>
       <dt>Disc</dt><dd>Tap the JOG DISC arrows below the machine, or twist two fingers to jog it a quarter turn. Keyboard: Q / E.</dd>
       <dt>Zoom</dt><dd>Pinch the machine, or use the + and − buttons on the right. The view follows the aim mark. Mouse: scroll wheel, or + / − / 0; push the cursor against an edge to pan.</dd>
