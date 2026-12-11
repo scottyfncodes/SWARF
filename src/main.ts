@@ -74,7 +74,7 @@ function showIntro() {
   introEl.append(sm, document.createTextNode(s.log));
   if (!save.seenHelp) {
     const em = document.createElement('em');
-    em.textContent = aim.touch ? 'RIGHT THUMB: DRAG TO AIM. LEFT THUMB: PRESSURE BAR TO SPRAY. HOLD THE AIM STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.' : 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
+    em.textContent = aim.touch ? 'KEEP BOTH THUMBS BELOW THE MACHINE. RIGHT: DRAG TO AIM. LEFT: PRESSURE BAR TO SPRAY. HOLD THE AIM STILL TO MOVE IN CLOSE.' : 'HOLD TO SPRAY. HOLD STILL TO MOVE IN CLOSE. TAP THE DIAL TO CHANGE PATTERN.';
     introEl.append(em);
   }
   introEl.className = '';
@@ -143,6 +143,7 @@ function syncChrome() {
   hud.hidden = !(playing || mode === 'inspect' || mode === 'trip');
   $('done').hidden = $('dial').hidden = mode !== 'play';
   $('trig').hidden = mode !== 'play' || !aim.touch;
+  $('jogs').hidden = mode !== 'play' || !aim.touch;
   if (mode !== 'play') aim.down = false;
   titleUi.hidden = mode !== 'title';
   $('logBtn').hidden = currentShift(save) === 0 && !save.best[1];
@@ -231,16 +232,23 @@ function updateNozzle(dt: number, active: boolean) {
   const e = reach * reach * (3 - 2 * reach);
   noz.tx += (aim.x - noz.tx) * Math.min(1, dt * 30);
   noz.ty += (aim.y - noz.ty) * Math.min(1, dt * 30);
+  // The simulation works from where the nozzle really is (it walks in close when held still)...
   const hx = NOZZLE_HOME.x, hy = NOZZLE_HOME.y;
   const dx = hx - noz.tx, dy = hy - noz.ty, dl = Math.hypot(dx, dy) || 1;
   const fx = hx - dx * 0.12, fy = hy - dy * 0.12;
   const nearD = Math.min(dl, 236);
   const nx = noz.tx + (dx / dl) * nearD, ny = noz.ty + (dy / dl) * nearD;
+  const vgx = lerp(fx, nx, e), vgy = lerp(fy, ny, e);
+  const va = Math.atan2(noz.ty - vgy, noz.tx - vgx), vs = lerp(1, 0.6, e);
+  const vl = Math.min(NOZ.tip * vs, Math.hypot(noz.tx - vgx, noz.ty - vgy) - 30);
+  spray.nx = vgx + Math.cos(va) * vl; spray.ny = vgy + Math.sin(va) * vl;
+  // ...but the hand is drawn below the front edge, so nothing ever covers the machine.
   const jit = firing ? 1.2 : 0;
-  const gx = lerp(fx, nx, e) + (Math.random() - 0.5) * jit, gy = lerp(fy, ny, e) + (Math.random() - 0.5) * jit;
+  const gx = clamp(hx + (noz.tx - 410) * 0.3, 470, 760) + (Math.random() - 0.5) * jit;
+  const gy = hy + 16 - e * 22 + (Math.random() - 0.5) * jit;
   noz.gx += (gx - noz.gx) * Math.min(1, dt * 18);
   noz.gy += (gy - noz.gy) * Math.min(1, dt * 18);
-  noz.scale = lerp(1, 0.6, e);
+  noz.scale = lerp(0.9, 0.96, e);
   noz.angle = Math.atan2(noz.ty - noz.gy, noz.tx - noz.gx);
   const tl = Math.min(NOZ.tip * noz.scale, Math.hypot(noz.tx - noz.gx, noz.ty - noz.gy) - 30);
   noz.tipX = noz.gx + Math.cos(noz.angle) * tl;
@@ -249,7 +257,7 @@ function updateNozzle(dt: number, active: boolean) {
   noz.pattern = pattern;
   noz.visible += ((active ? 1 : 0) - noz.visible) * Math.min(1, dt * 6);
   spray.on = firing;
-  spray.tx = noz.tx; spray.ty = noz.ty; spray.nx = noz.tipX; spray.ny = noz.tipY;
+  spray.tx = noz.tx; spray.ty = noz.ty;
   spray.hn = lerp(300, 170, e);
   spray.pattern = pattern;
   spray.pressure = noz.pressure = aim.pressure;
@@ -358,12 +366,13 @@ function touchMode() {
   if (aim.touch) return;
   aim.touch = true;
   trig.hidden = mode !== 'play';
+  $('jogs').hidden = mode !== 'play';
 }
 if (matchMedia('(pointer: coarse)').matches) touchMode();
 function dragAim(e: PointerEvent, p: { x: number; y: number; t: number }) {
   const a = R.toWorld(p.x, p.y), b = R.toWorld(e.clientX, e.clientY);
   const dt = Math.max(1, e.timeStamp - p.t), sp = (Math.hypot(e.clientX - p.x, e.clientY - p.y) / dt) * 1000;
-  const gain = 1.5 + 1.5 * clamp((sp - 120) / 700); // slow is precise, a flick crosses the machine
+  const gain = 1.7 + 2.6 * clamp((sp - 100) / 600); // slow is precise; a short flick below the machine crosses it
   aim.x = clamp(aim.x + (b.x - a.x) * gain, 30, W - 30);
   aim.y = clamp(aim.y + (b.y - a.y) * gain, 60, 940);
 }
@@ -446,6 +455,8 @@ function openMenu(open: boolean) {
   if (!open) lastT = performance.now();
 }
 
+$('jogL').addEventListener('click', () => { audio.start(); jog(-1); });
+$('jogR').addEventListener('click', () => { audio.start(); jog(1); });
 $('dial').addEventListener('click', () => { audio.start(); setPattern(pattern + 1); });
 $('done').addEventListener('click', () => { audio.ui(); finish(); });
 $('menuBtn').addEventListener('click', () => { audio.start(); audio.ui(); if (mode === 'play') openMenu(true); });

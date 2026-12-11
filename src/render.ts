@@ -417,13 +417,15 @@ export class Renderer {
       const pat = nz.pattern;
       const count = Math.round((pat === JET ? 7 : pat === FLAT ? 13 : pat === SHOWER ? 18 : 9) * Math.min(3, dt * 60) * (0.35 + 0.65 * nz.pressure));
       const ux = hit.ux, uy = hit.uy;
+      // the hand stays below the machine, so the stream is long: keep it light enough to see through
+      const thin = clamp(240 / Math.hypot(nz.tx - nz.tipX, nz.ty - nz.tipY), 0.3, 1);
       for (let i = 0; i < count; i++) {
         // sample the footprint; SHOWER favours a ring of separate streams
         let a = Math.random() * TAU, r = Math.sqrt(Math.random());
         if (pat === SHOWER) { a = (((Math.random() * 9) | 0) / 9) * TAU + (Math.random() - 0.5) * 0.12; r = Math.random() < 0.7 ? 0.72 + Math.random() * 0.12 : Math.random() * 0.4; }
         const al = Math.cos(a) * r * hit.a, cr = Math.sin(a) * r * hit.b;
         const x1 = nz.tx + ux * al - uy * cr, y1 = nz.ty + uy * al + ux * cr;
-        drops.push({ x0: nz.tipX, y0: nz.tipY, x1, y1, t: 0, life: pat === MIST ? 0.3 : 0.1 + Math.random() * 0.05, w: pat === JET ? 2.4 : pat === MIST ? 1 : 1.5, a: pat === MIST ? 0.22 : 0.75 });
+        drops.push({ x0: nz.tipX, y0: nz.tipY, x1, y1, t: 0, life: pat === MIST ? 0.3 : 0.1 + Math.random() * 0.05, w: pat === JET ? 2.4 : pat === MIST ? 1 : 1.5, a: (pat === MIST ? 0.22 : 0.75) * (0.25 + 0.75 * thin) });
         if (Math.random() < (pat === MIST ? 0.1 : 0.5)) {
           const sp = (pat === JET ? 170 : pat === FLAT ? 120 : 60) * (0.4 + hit.strength), sa = Math.random() * TAU;
           splashes.push({ x: x1, y: y1, vx: Math.cos(sa) * sp * Math.random() + ux * sp * 0.4, vy: Math.sin(sa) * sp * Math.random() + uy * sp * 0.4, t: 0, life: 0.18 + Math.random() * 0.2, r: 0.8 + Math.random() * 1.6, kind: 0 });
@@ -442,7 +444,7 @@ export class Renderer {
       // faint body of the spray
       const px = -uy, py = ux, ex = nz.tx, ey = nz.ty;
       const gr = g.createLinearGradient(nz.tipX, nz.tipY, ex, ey);
-      const a0 = pat === JET ? 0.3 : pat === MIST ? 0.12 : 0.24;
+      const a0 = (pat === JET ? 0.3 : pat === MIST ? 0.12 : 0.24) * thin;
       gr.addColorStop(0, `rgba(255,255,255,${a0})`);
       gr.addColorStop(1, `rgba(255,255,255,${a0 * 0.25})`);
       g.fillStyle = gr;
@@ -456,10 +458,10 @@ export class Renderer {
         // the solid core of the jet, breaking up as it runs out of reach
         const solid = clamp(1.25 - hit.d3 / 520);
         g.lineCap = 'round';
-        g.strokeStyle = `rgba(255,255,255,${0.22 + 0.2 * solid})`;
+        g.strokeStyle = `rgba(255,255,255,${(0.22 + 0.2 * solid) * thin})`;
         g.lineWidth = 7;
         g.beginPath(); g.moveTo(nz.tipX, nz.tipY); g.lineTo(ex, ey); g.stroke();
-        g.strokeStyle = `rgba(255,255,255,${0.35 + 0.55 * solid})`;
+        g.strokeStyle = `rgba(255,255,255,${(0.35 + 0.55 * solid) * (0.4 + 0.6 * thin)})`;
         g.lineWidth = 2.6;
         g.setLineDash(solid > 0.7 ? [] : [14 * solid + 4, 9 - 6 * solid]);
         g.lineDashOffset = -f.time * 900;
@@ -479,8 +481,8 @@ export class Renderer {
       const d = drops[i];
       d.t += dt;
       if (d.t >= d.life) { drops[i] = drops[drops.length - 1]; drops.pop(); continue; }
-      const t1 = d.t / d.life, t0 = Math.max(0, t1 - 0.3);
-      g.strokeStyle = `rgba(245,252,255,${d.a})`;
+      const t1 = d.t / d.life, t0 = Math.max(0, t1 - Math.min(0.3, 70 / (Math.hypot(d.x1 - d.x0, d.y1 - d.y0) + 1)));
+      g.strokeStyle = `rgba(245,252,255,${d.a * (0.35 + 0.65 * t1)})`;
       g.lineWidth = d.w * (0.7 + t1 * 0.6);
       g.beginPath();
       g.moveTo(lerp(d.x0, d.x1, t0), lerp(d.y0, d.y1, t0));

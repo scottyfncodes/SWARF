@@ -39,6 +39,9 @@ small { font-size: 0.62em; letter-spacing: 0.14em; color: var(--dim); font-famil
 #trig i::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0 24%, rgba(255, 255, 255, 0.28) 24% calc(24% + 1px), transparent calc(24% + 1px) 25%); }
 #trig b { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: var(--lime); }
 #trig span { position: absolute; left: calc(max(12px, env(safe-area-inset-left)) + 26px); bottom: calc(36px + env(safe-area-inset-bottom)); writing-mode: vertical-rl; transform: rotate(180deg); font-size: 12px; font-weight: 600; letter-spacing: 0.16em; color: var(--ink); background: rgba(16, 17, 18, 0.9); padding: 6px 1px; border-radius: 2px; }
+#jogs { position: fixed; left: 170px; bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; }
+#jogs button { min-height: 50px; width: 56px; padding: 0; font-size: 26px; line-height: 1; background: rgba(16, 17, 18, 0.92); border-color: rgba(236, 235, 228, 0.4); }
+#jogs span { font-size: 12px; font-weight: 600; letter-spacing: 0.16em; background: rgba(16, 17, 18, 0.9); padding: 2px 7px; border-radius: 2px; }
 #intro, #toast { position: fixed; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); padding: 9px 16px 10px; text-align: center; pointer-events: none; max-width: min(92vw, 620px); }
 #intro { top: calc(62px + env(safe-area-inset-top)); font-family: 'IBM Plex Mono', monospace; font-size: 17px; line-height: 1.35; transition: opacity 0.5s; }
 #intro small { display: block; margin-bottom: 2px; }
