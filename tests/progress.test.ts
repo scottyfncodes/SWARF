@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  CHALLENGES, COSMETICS, MILESTONES, SETS, UPGRADES, buyCosmetic, buySet, buyUpgrade, challengeOpen, checkMilestones, cosState,
+  CHALLENGES, COSMETICS, MILESTONES, RECORD_DIV, SETS, UPGRADES, buyCosmetic, buySet, buyUpgrade, challengeOpen, checkMilestones, cosState,
   equip, equipSet, fitUpgrade, loadout, lookOf, nextLevel, settle,
 } from '../src/progress';
 import { BACK_PAY, currentShift, freshSave, loadSave, storeSave } from '../src/save';
@@ -121,12 +121,21 @@ describe('Shop Credits', () => {
     expect(d.earned).toBe(after + b.creditTotal);
   });
 
+  it('keep a first clear rewarding but well short of buying out the shop', () => {
+    // a strong gold first clear of shift 1 (SHOP-CLEAN, two medals, first-shift milestone)
+    const d = freshSave();
+    const o = settle(d, 0, rep(99.5, { gallons: 5.2, minutes: 14, zones: [0, 99.5, 99.5, 99.5, 99.5, 99.5, 3] }));
+    expect(o.tier).toBe(3);
+    expect(o.creditTotal).toBeGreaterThan(200);
+    expect(o.creditTotal).toBeLessThan(300);
+  });
+
   it('pay only the improvement on a new record', () => {
     const d = freshSave();
     const a = settle(d, 0, rep(96, { gallons: 6, minutes: 15 }));
     const b = settle(d, 0, rep(99, { gallons: 5, minutes: 12 }));
     const line = b.credits.find((l) => l.label === 'NEW RECORD')!;
-    expect(line.cr).toBe(Math.ceil((b.score.total - a.score.total) / 10));
+    expect(line.cr).toBe(Math.ceil((b.score.total - a.score.total) / RECORD_DIV));
     expect(d.rec[1].score).toBe(b.score.total);
   });
 
