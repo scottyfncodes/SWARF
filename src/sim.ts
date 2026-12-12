@@ -4,8 +4,8 @@
  * Pure data, no DOM, so it runs under test.
  */
 import {
-  CARR, CELL, DISC, DN, DZ, FC, FDRAIN, FH, FLOOR, FW, GH, GW, Hid, HOSE_END, Layout, Mat, OUTLET, PULLEY, ROD, ROD_LEN,
-  ROD_N, ROD_U, Up, Zone, BAY, buildLayout, pocketAt, sdRoundRect, MOTOR, inGuard, floorDepth,
+  BELT, CARR, CELL, DISC, DN, DZ, FC, FDRAIN, FH, FLOOR, FW, GH, GW, Hid, HOSE_END, Layout, Mat, OUTLET, PLATE, PULLEY, RODS,
+  Up, Zone, beltRun, buildLayout, pocketAt, floorDepth,
 } from './geom';
 import type { Shift } from './shifts';
 import { clamp, fbm, hash, rng, vnoise } from './util';
@@ -87,6 +87,11 @@ export const ELEV_HOLE = (44 * Math.PI) / 180;
 export const ELEV_UNDER = (41 * Math.PI) / 180;
 export const RUST_RANGE = 320;
 const CX0F = (CARR.x0 / FC) | 0, CX1F = (CARR.x1 / FC) | 0, CY0F = (CARR.y0 / FC) | 0, CY1F = (CARR.y1 / FC) | 0;
+/** where the belt carries the swarf off the wheel: the top of the wheel, flung back along the back run */
+const FLING = (() => {
+  const w = beltRun(0, 1), p = beltRun(0, 0), l = Math.hypot(p.x - w.x, p.y - w.y);
+  return { x: w.x, y: w.y, dx: (p.x - w.x) / l, dy: (p.y - w.y) / l };
+})();
 const DIRT_LO = 0.025, DIRT_SPAN = 0.06;
 
 export const dirtWeight = (g: number) => (g <= DIRT_LO ? 0 : g >= DIRT_LO + DIRT_SPAN ? 1 : (g - DIRT_LO) / DIRT_SPAN);
@@ -115,7 +120,7 @@ export class Sim {
   grimeDirty = true; upperDirty = true; discDirty = true;
   events: string[] = [];
   private frame = 0;
-  private colP = new Float32Array(CX1F - CX0F);
+  private rowP = new Float32Array(CY1F - CY0F);
   private rowWet = new Uint8Array(GH);
   private statRow = 0;
   private statDirty = [0, 0, 0, 0, 0, 0, 0];
@@ -154,7 +159,6 @@ export class Sim {
     const { L, shift } = this;
     const t = shift.load, sd = shift.id * 101;
     const R = rng(sd + 5);
-    const cx = 512, cy = 516, pdx = -0.82, pdy = 0.57; // swarf thrown off the disc at the contact point
     for (let fy = 0; fy < FH; fy++)
       for (let fx = 0; fx < FW; fx++) {
         const i = fy * FW + fx, x = fx * FC + 1, y = fy * FC + 1;
@@ -168,10 +172,17 @@ export class Sim {
           this.uFilm[i] = 0.05 + 0.1 * t * n;
         } else if (u === Up.Block) {
           const n = fbm(x / 30, y / 30, sd + 41, 3);
-          const nearSlot = clamp(1 - Math.abs(y - 639) / 34);
-          const v = (n + 0.3 * nearSlot - (0.74 - 0.3 * t)) * 5;
+          const nearRight = clamp(1 - (CARR.x1 - x) / 40);
+          const v = (n + 0.3 * nearRight - (0.74 - 0.3 * t)) * 5;
           if (v > 0) this.uPaste[i] = Math.min(1, v) * (0.4 + 0.5 * t);
           this.uFilm[i] = 0.04 + 0.12 * t * n;
+        } else if (u === Up.Plate) {
+          // swarf paste banks up on the table either side of where the belt meets the ski
+          const n = fbm(x / 24, y / 24, sd + 42, 3);
+          const near = Math.exp(-(((x - DISC.x) / 190) ** 2)) * clamp(1 - (y - PLATE.y0) / 60);
+          const v = (n * 0.8 + 0.55 * near - (0.78 - 0.34 * t)) * 5;
+          if (v > 0) this.uPaste[i] = Math.min(1, v) * (0.4 + 0.5 * t);
+          this.uFilm[i] = 0.04 + 0.1 * t * n;
         }
         if (z === Zone.None) continue;
         const n1 = fbm(x / 90, y / 90, sd, 3), n2 = fbm(x / 28, y / 28, sd + 9, 2);
@@ -181,8 +192,8 @@ export class Sim {
           this.paste[i] = (0.7 + 0.5 * n2) * (0.65 + 0.35 * t) * clamp((1 - pd) * 2.4 + (n2 - 0.5) * 2.4);
           continue;
         }
-        if (L.hid[i] === Hid.Carriage) {
-          const fringe = y > CARR.y1 || x < CARR.x0;
+        if (L.hid[i] === Hid.Clamp) {
+          const fringe = x >= CARR.x1 || y < CARR.y0;
           this.paste[i] = fringe ? clamp((n2 - 0.42 + 0.25 * t) * 6) * 0.8 : (0.8 + 0.5 * n2) * (0.7 + 0.3 * t);
           continue;
         }
@@ -195,22 +206,25 @@ export class Sim {
           const pr = Math.hypot(x - PULLEY.x, y - PULLEY.y);
           const groove = 0.5 + 0.5 * Math.sin(pr * 0.7);
           const v = (n2 * 0.7 + groove * 0.3 - (0.72 - 0.34 * t)) * 5;
-          if (v > 0 && pr > 24) this.paste[i] = Math.min(1, v) * (0.4 + 0.5 * t);
+          if (v > 0 && pr > 18) this.paste[i] = Math.min(1, v) * (0.4 + 0.5 * t);
           continue;
         }
         const low = pocketAt(x, y) * 2;
         const front = Math.pow(clamp((y - FLOOR.y0) / (FLOOR.y1 - FLOOR.y0)), 2);
-        const ax = x - cx, ay = y - cy;
-        const along = ax * pdx + ay * pdy, perp = -ax * pdy + ay * pdx;
-        const wd = 46 + 0.22 * Math.max(0, along);
-        const plume = along > -20 ? Math.exp(-(perp * perp) / (wd * wd)) * Math.exp(-Math.max(0, along) / 360) : 0;
+        // swarf flung off the top of the wheel where the belt leaves it
+        const ax = x - FLING.x, ay = y - FLING.y;
+        const along = ax * FLING.dx + ay * FLING.dy, perp = -ax * FLING.dy + ay * FLING.dx;
+        const wd = 40 + 0.25 * Math.max(0, along);
+        const plume = along > -30 ? Math.exp(-(perp * perp) / (wd * wd)) * Math.exp(-Math.max(0, along) / 300) : 0;
+        // and dripped off the tyre all the way round
+        const ring = Math.exp(-(((Math.hypot(x - DISC.x, y - DISC.y) - DISC.r) / 26) ** 2));
         const edge = clamp(1 - floorDepth(x, y, L.deep) / 16) * 0.3;
-        const bay = L.deep && x < FLOOR.x0 ? 0.5 : 0;
-        const field = 0.6 * low + 0.28 * front + 0.75 * plume + edge + bay + 0.5 * (n1 - 0.5) + 0.25 * (n2 - 0.5);
+        const bay = L.deep && x > FLOOR.x1 ? 0.5 : 0;
+        const field = 0.6 * low + 0.28 * front + 0.7 * plume + 0.4 * ring + edge + bay + 0.5 * (n1 - 0.5) + 0.25 * (n2 - 0.5);
         const v = (field - (0.6 - 0.44 * t)) * 2.4;
         if (v > 0) this.paste[i] = Math.min(1.2, v) * (0.5 + 0.7 * t);
       }
-    // disc: rust bloom on the face, paste packed in holes and under the guard
+    // wheel: rust bloom on the face, paste packed in the holes and on the tyre under the belt
     const holeFull = [0, 1, 2, 3].map((q) => R() < 0.3 + 0.7 * t || q === 3);
     for (let j = 0; j < DN; j++)
       for (let i = 0; i < DN; i++) {
@@ -233,20 +247,20 @@ export class Sim {
           const rv = (n - (0.7 - 0.42 * shift.rust)) * 4;
           if (rv > 0) this.dRust[k] = Math.min(1, rv) * (0.55 + 0.45 * shift.rust);
         }
-        const smear = fbm((lx / r) * 1.8 + 7, (ly / r) * 1.8 + 7 + r / 70, sd + 61, 2);
+        const smear = fbm((lx / r) * 1.8 + 7, (ly / r) * 1.8 + 7 + r / 80, sd + 61, 2);
         const pv = (smear + (z === DZ.Rim ? 0.12 : 0) - (0.78 - 0.3 * t)) * 6;
         if (pv > 0) this.dPaste[k] = Math.min(1, pv) * (0.35 + 0.45 * t);
       }
-    // abrasive grit and dried swarf crumbs shed around the carriage
+    // abrasive grit and dried swarf crumbs, shed where the belt meets the table and washed toward the outlet
     const nGrit = Math.round(shift.grit * (14 + 70 * t));
     for (let n = 0, tries = 0; n < nGrit && tries < 4000; tries++) {
-      const a = R() * 6.283, d = Math.sqrt(-2 * Math.log(1 - R() * 0.98)) * 62;
-      const x = 606 + Math.cos(a) * d * 1.1, y = 650 + Math.sin(a) * d;
-      if (floorDepth(x, y, L.deep) < 4) continue;
+      const a = R() * 6.283, d = Math.sqrt(-2 * Math.log(1 - R() * 0.98)) * 60;
+      const x = 396 + Math.cos(a) * d * 1.5, y = 760 + Math.sin(a) * d * 0.7;
       const i = ((y / FC) | 0) * FW + ((x / FC) | 0);
-      if (L.disc[i] || L.up[i] === Up.Guard || L.mat[i] === Mat.Motor) continue;
-      const upper = L.up[i] === Up.Block;
-      this.debris.push({ kind: GRIT, x, y, vx: 0, vy: 0, rot: R() * 6.283, spin: 0, seed: R(), size: 0.7 + R() * 0.7, stuck: true, zone: upper ? Zone.Carriage : L.zone[i] || Zone.Floor, upper, alive: true });
+      const u = L.up[i], upper = u === Up.Plate || u === Up.Block;
+      if (!upper && floorDepth(x, y, L.deep) < 4) continue;
+      if (L.disc[i] || u === Up.Frame || u === Up.Bracket || L.mat[i] === Mat.Motor) continue;
+      this.debris.push({ kind: GRIT, x, y, vx: 0, vy: 0, rot: R() * 6.283, spin: 0, seed: R(), size: 0.7 + R() * 0.7, stuck: true, zone: upper ? Zone.Table : L.zone[i] || Zone.Floor, upper, alive: true });
       n++;
     }
     // steel burr curls thrown off the edges, snagged on the rods and the pulley
@@ -254,12 +268,13 @@ export class Sim {
     for (let n = 0; n < nCurl; n++) {
       let x: number, y: number, zone: number;
       if (R() < 0.6) {
-        const tt = 40 + R() * (ROD_LEN - 80), side = R() < 0.5 ? -1 : 1;
-        x = ROD.ax + ROD_U.x * tt + ROD_N.x * ROD.off * side;
-        y = ROD.ay + ROD_U.y * tt + ROD_N.y * ROD.off * side;
+        const s = RODS[R() < 0.5 ? 0 : 1], len = Math.hypot(s.bx - s.ax, s.by - s.ay);
+        const tt = 14 + R() * (len - 28), side = (R() - 0.5) * s.r * 1.4;
+        x = s.ax + ((s.bx - s.ax) / len) * tt - ((s.by - s.ay) / len) * side;
+        y = s.ay + ((s.by - s.ay) / len) * tt + ((s.bx - s.ax) / len) * side;
         zone = Zone.Rods;
       } else {
-        const a = R() * 6.283, r = 52 + R() * 28;
+        const a = R() * 6.283, r = 24 + R() * 26;
         x = PULLEY.x + Math.cos(a) * r;
         y = PULLEY.y + Math.sin(a) * r;
         zone = Zone.Pulley;
@@ -291,9 +306,10 @@ export class Sim {
     const filmRate = FILM_RATE * (s.pattern === MIST ? 3.5 : 1) * K.rinse * dt, pasteRate = PASTE_RATE * dt;
     const jet = s.pattern === JET;
     const rustOK = jet && d3 < RUST_RANGE * K.jetRange, holeOK = jet && elev > ELEV_HOLE;
-    const pulleyOK = elev > ELEV_PULLEY, underOK = dy < -0.2 && s.pattern <= FLAT;
-    const col = this.colP;
-    let colHit = false;
+    // a jet driven leftward into the open right side of the clamp block carries on underneath it
+    const pulleyOK = elev > ELEV_PULLEY, underOK = dx < -0.3 && s.pattern <= FLAT;
+    const row = this.rowP;
+    let rowHit = false;
     const ca = Math.cos(this.discAngle), sa = Math.sin(this.discAngle);
     const R = Math.max(a, b);
     const fx0 = Math.max(1, ((s.tx - R) / FC) | 0), fx1 = Math.min(FW - 2, ((s.tx + R) / FC) | 0);
@@ -316,7 +332,7 @@ export class Sim {
         if (w[gi] > 0.06) wetHit += prof;
         w[gi] += wadd * prof;
         const u = L.up[i];
-        if (u === Up.Guard) continue;
+        if (u === Up.Belt) continue;
         const thr = (0.1 + 0.22 * adh[i]) * K.bite;
         let rem = 0;
         if (u !== Up.None) {
@@ -344,8 +360,7 @@ export class Sim {
         }
         const hd = L.hid[i];
         if (hd === Hid.Pulley && !pulleyOK) { blocked += prof; sed[gi] += rem; continue; }
-        // a jet along the front lip of the carriage carries on underneath it
-        if (hd === Hid.Carriage && underOK && fy >= CY1F - 2) { const cxi = fx - CX0F; if (cxi >= 0 && cxi < col.length && p > col[cxi]) { col[cxi] = p; colHit = true; } }
+        if (hd === Hid.Clamp && underOK && fx >= CX1F - 2) { const ryi = fy - CY0F; if (ryi >= 0 && ryi < row.length && p > row[ryi]) { row[ryi] = p; rowHit = true; } }
         const pp = p;
         const pv = paste[i];
         if (pv > 0 && pp > thr) { const d = Math.min(pv, (pp - thr) * pasteRate); paste[i] = pv - d; rem += d * 0.5; }
@@ -354,14 +369,14 @@ export class Sim {
         if (rem > 0) { sed[gi] += rem; removed += rem; this.grimeDirty = true; }
       }
     }
-    if (colHit) {
-      for (let c = 0; c < col.length; c++) {
-        const p0 = col[c];
+    if (rowHit) {
+      for (let c = 0; c < row.length; c++) {
+        const p0 = row[c];
         if (p0 <= 0) continue;
-        col[c] = 0;
-        const fx = CX0F + c;
-        for (let fy = CY1F - 1, k = 0; fy >= CY0F; fy--, k++) {
-          const i = fy * FW + fx, p = p0 * (1 - (k / (CY1F - CY0F)) * 0.62), thr = (0.1 + 0.22 * adh[i]) * K.bite;
+        row[c] = 0;
+        const fy = CY0F + c;
+        for (let fx = CX1F - 1, k = 0; fx >= CX0F; fx--, k++) {
+          const i = fy * FW + fx, p = p0 * (1 - (k / (CX1F - CX0F)) * 0.62), thr = (0.1 + 0.22 * adh[i]) * K.bite;
           let rem = 0;
           const pv = paste[i];
           if (pv > 0 && p > thr) { const d = Math.min(pv, (p - thr) * pasteRate); paste[i] = pv - d; rem += d * 0.5; }
@@ -487,7 +502,7 @@ export class Sim {
     for (let q = 0; q < 4; q++) {
       const fi = f0 + (q & 1) + (q >> 1) * FW;
       const amt = dep * 0.25 * (0.35 + 1.3 * this.grain[fi]);
-      if (L.disc[fi] && L.up[fi] !== Up.Guard) {
+      if (L.disc[fi] && L.up[fi] !== Up.Belt) {
         const lx = (gx * 2 + (q & 1)) * FC + 1 - DISC.x, ly = (gy * 2 + (q >> 1)) * FC + 1 - DISC.y;
         const ca = Math.cos(this.discAngle), sa = Math.sin(this.discAngle);
         const k = (((-lx * sa + ly * ca + DN) / 2) | 0) * DN + (((lx * ca + ly * sa + DN) / 2) | 0);
@@ -667,8 +682,8 @@ export class Sim {
       const z = L.zone[i];
       if (z) { cells[z]++; const g = paste[i] + film[i] * 1.2; if (g > DIRT_LO) dirty[z] += dirtWeight(g); }
       const u = L.up[i];
-      if (u !== Up.None && u !== Up.Guard) {
-        const zz = u === Up.Block ? Zone.Carriage : Zone.Rods;
+      if (u !== Up.None && u !== Up.Belt && u !== Up.Frame) {
+        const zz = u === Up.Block || u === Up.Plate ? Zone.Table : Zone.Rods;
         cells[zz]++; const g = uPaste[i] + uFilm[i] * 1.2; if (g > DIRT_LO) dirty[zz] += dirtWeight(g);
       }
     }
@@ -704,7 +719,7 @@ export class Sim {
       for (let fx = 0; fx < FW; fx++) {
         const i = fy * FW + fx, u = L.up[i];
         let v = 0;
-        if (u === Up.Rod || u === Up.Bracket || u === Up.Block) v = dirtWeight(this.uPaste[i] + this.uFilm[i] * 1.2);
+        if (u === Up.Rod || u === Up.Bracket || u === Up.Block || u === Up.Plate) v = dirtWeight(this.uPaste[i] + this.uFilm[i] * 1.2);
         if (L.zone[i]) v = Math.max(v, dirtWeight(this.paste[i] + this.film[i] * 1.2));
         else if (L.disc[i]) {
           const lx = fx * FC + 1 - DISC.x, ly = fy * FC + 1 - DISC.y;
@@ -727,4 +742,4 @@ export class Sim {
   }
 }
 
-void sdRoundRect; void MOTOR; void inGuard; void BAY; void vnoise;
+void vnoise;

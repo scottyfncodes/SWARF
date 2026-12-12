@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELL, FC, FW, GW, OUTLET, Zone } from '../src/geom';
+import { BELT, CELL, DISC, FC, FW, GW, MOTOR, OUTLET, PULLEY, Zone, beltRun, inWrap } from '../src/geom';
 import { FLAT, JET, MIST, SHOWER, Sim, SprayInput } from '../src/sim';
 import { SHIFTS, gradeOf } from '../src/shifts';
 
@@ -19,7 +19,7 @@ const filmIn = (s: Sim, x0: number, y0: number, x1: number, y1: number) => {
 describe('water', () => {
   it('runs down the pan and out the drain', () => {
     const s = new Sim(SHIFTS[0]);
-    s.w[((300 / CELL) | 0) * GW + ((400 / CELL) | 0)] = 40;
+    s.w[((450 / CELL) | 0) * GW + ((300 / CELL) | 0)] = 40;
     run(s, 0.5);
     expect(s.drainFlow).toBe(0);
     run(s, 12);
@@ -28,10 +28,19 @@ describe('water', () => {
     expect(inPan).toBeLessThan(6);
   });
 
+  it('finds its way out from behind the wheel and round it to the drain', () => {
+    const s = new Sim(SHIFTS[0]);
+    s.w[((420 / CELL) | 0) * GW + ((620 / CELL) | 0)] = 40;
+    run(s, 16);
+    let inPan = 0;
+    for (let i = 0; i < s.w.length; i++) if (s.L.insideG[i]) inPan += s.w[i];
+    expect(inPan).toBeLessThan(8);
+  }, 30000);
+
   it('backs up in the pan while the hose is clogged, then clears with SHOWER on the outlet', () => {
     const s = new Sim(SHIFTS[0]);
     s.clogged = true;
-    run(s, 8, spray(400, 500, SHOWER));
+    run(s, 8, spray(300, 500, SHOWER));
     expect(s.backup).toBeGreaterThan(0.3);
     run(s, 3, spray(OUTLET.x, OUTLET.y, SHOWER));
     expect(s.clogged).toBe(false);
@@ -43,44 +52,44 @@ describe('water', () => {
 describe('grime', () => {
   it('paste needs pressure: SHOWER leaves it, a close JET strips it', () => {
     const a = new Sim(SHIFTS[2]);
-    const i = ((786 / FC) | 0) * FW + ((128 / FC) | 0);
+    const i = ((470 / FC) | 0) * FW + ((128 / FC) | 0);
     const before = a.paste[i];
     expect(before).toBeGreaterThan(0.5);
-    run(a, 2, spray(128, 786, SHOWER));
+    run(a, 2, spray(128, 470, SHOWER));
     expect(a.paste[i]).toBeGreaterThan(before * 0.95);
-    run(a, 2, spray(128, 786, JET, true));
+    run(a, 2, spray(128, 470, JET, true));
     expect(a.paste[i]).toBe(0);
   });
 
   it('rust only lifts with JET at close range', () => {
     const s = new Sim(SHIFTS[3]);
     const r0 = total(s.dRust);
-    run(s, 2, (t) => spray(400 + t * 20, 366, FLAT, true));
-    run(s, 2, (t) => spray(400 + t * 20, 366, JET));
+    run(s, 2, (t) => spray(400 + t * 20, DISC.y, FLAT, true));
+    run(s, 2, (t) => spray(400 + t * 20, DISC.y, JET));
     expect(total(s.dRust)).toBe(r0);
-    run(s, 2, (t) => spray(400 + t * 20, 366, JET, true));
+    run(s, 2, (t) => spray(400 + t * 20, DISC.y, JET, true));
     expect(total(s.dRust)).toBeLessThan(r0 - 60);
   });
 
   it('runoff redeposits: sludge washed from above leaves film on a clean pan below', () => {
     const s = new Sim(SHIFTS[2]);
     // strip a band clean first
-    for (let y = 700; y < 800; y += FC) for (let x = 300; x < 480; x += FC) { const i = (y / FC) * FW + x / FC; s.paste[i] = 0; s.film[i] = 0; }
-    expect(filmIn(s, 300, 700, 480, 800)).toBe(0);
-    run(s, 6, (t) => spray(340 + ((t * 60) % 120), 600, FLAT));
+    for (let y = 680; y < 760; y += FC) for (let x = 280; x < 360; x += FC) { const i = (y / FC) * FW + x / FC; s.paste[i] = 0; s.film[i] = 0; }
+    expect(filmIn(s, 280, 680, 360, 760)).toBe(0);
+    run(s, 6, (t) => spray(150 + ((t * 60) % 200), 600, FLAT));
     run(s, 8);
-    expect(filmIn(s, 300, 700, 480, 800)).toBeGreaterThan(20);
+    expect(filmIn(s, 280, 680, 360, 760)).toBeGreaterThan(20);
   });
 
   it('order matters: top-down leaves the pan cleaner than bottom-up for the same water', () => {
     const sweep = (rows: number[]) => {
       const s = new Sim(SHIFTS[2]);
-      for (const y of rows) run(s, 5, (t) => spray(300 + ((t / 5) * 280), y, FLAT));
+      for (const y of rows) run(s, 5, (t) => spray(110 + ((t / 5) * 250), y, FLAT));
       run(s, 10);
       s.computeStats();
       return { pct: s.zonePct[Zone.Floor], gal: s.gallons };
     };
-    const rows = [480, 540, 600, 660, 720, 780];
+    const rows = [400, 450, 500, 600, 650];
     const down = sweep(rows), up = sweep([...rows].reverse());
     expect(down.gal).toBeCloseTo(up.gal, 5);
     expect(down.pct).toBeGreaterThan(up.pct + 1);
@@ -98,10 +107,11 @@ describe('grime', () => {
 describe('hazards', () => {
   it('spraying the motor housing fills the moisture meter and trips the breaker', () => {
     const s = new Sim(SHIFTS[0]);
-    run(s, 0.5, spray(210, 300, SHOWER));
+    const mx = (MOTOR.x0 + MOTOR.x1) / 2, my = (MOTOR.y0 + MOTOR.y1) / 2;
+    run(s, 0.5, spray(mx, my, SHOWER));
     expect(s.moisture).toBeGreaterThan(0.05);
     expect(s.tripped).toBe(false);
-    run(s, 6, spray(210, 300, SHOWER));
+    run(s, 6, spray(mx, my, SHOWER));
     expect(s.tripped).toBe(true);
   });
 
@@ -110,6 +120,22 @@ describe('hazards', () => {
     for (const d of s.debris.slice(0, 24)) { d.stuck = false; d.x = OUTLET.x + 4; d.y = OUTLET.y - 4; }
     run(s, 0.2);
     expect(s.clogged).toBe(true);
+  });
+});
+
+describe('machine', () => {
+  it('the belt runs leave both pulleys on a tangent', () => {
+    for (const run of [0, 1]) {
+      const p = beltRun(run, 0), q = beltRun(run, 1), ux = q.x - p.x, uy = q.y - p.y;
+      expect(Math.hypot(q.x - DISC.x, q.y - DISC.y)).toBeCloseTo(BELT.r1, 6);
+      expect(Math.hypot(p.x - PULLEY.x, p.y - PULLEY.y)).toBeCloseTo(BELT.r2, 6);
+      // the run is square to the radius at both ends
+      expect(Math.abs(ux * (q.x - DISC.x) + uy * (q.y - DISC.y)) / Math.hypot(ux, uy)).toBeLessThan(1e-6);
+      expect(Math.abs(ux * (p.x - PULLEY.x) + uy * (p.y - PULLEY.y)) / Math.hypot(ux, uy)).toBeLessThan(1e-6);
+    }
+    // it wraps the side of the wheel away from the pulley, the front included
+    expect(inWrap(Math.PI / 2)).toBe(true);
+    expect(inWrap(Math.atan2(PULLEY.y - DISC.y, PULLEY.x - DISC.x))).toBe(false);
   });
 });
 
@@ -132,8 +158,8 @@ describe('trigger pressure', () => {
   it('half pressure uses half the water and shifts less paste', () => {
     const full = new Sim(SHIFTS[2]), half = new Sim(SHIFTS[2]);
     const p0 = total(full.paste);
-    run(full, 2, spray(400, 600, FLAT, true));
-    run(half, 2, { ...spray(400, 600, FLAT, true), pressure: 0.5 });
+    run(full, 2, spray(300, 640, FLAT, true));
+    run(half, 2, { ...spray(300, 640, FLAT, true), pressure: 0.5 });
     expect(half.gallons).toBeCloseTo(full.gallons / 2, 5);
     expect(p0 - total(half.paste)).toBeLessThan(p0 - total(full.paste));
   });

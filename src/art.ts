@@ -3,16 +3,18 @@
  * Everything is drawn from the same geometry the simulation uses.
  */
 import {
-  BAY, CARR, DISC, DRIVE, FDRAIN, FLOOR, GUARD, H, HOUSE, MAT, MOTOR, OUTLET, POCKETS, PULLEY, RAILS, RAIL_Y0, RAIL_Y1,
-  RIM, ROD, ROD_ANGLE, ROD_LEN, ROD_N, ROD_U, SLOT, W, WALL, HOSE_END,
+  BAY, BELT, CARR, DISC, FDRAIN, FLOOR, FRAME, H, HOUSE, MAT, MOTOR, OUTLET, PLATE, POCKETS, PULLEY, RIM, RODS, SHAFT_X,
+  STOP, W, WALL, HOSE_END, beltRun,
 } from './geom';
 import { TAU, rng } from './util';
 
 type Ctx = CanvasRenderingContext2D;
 export const GREEN = '#8FE000';
-export const UPPER = { x: 40, y: 180, w: 710, h: 660 };
+/** parts standing over the pan, and the fittings outside it: drawn over the water */
+export const UPPER = { x: 0, y: 140, w: 790, h: 930 };
 export const LID = { x: 30, y: 120, w: 720, h: 790 };
-export const KNOBS = [150, 250, 520, 630];
+/** adjuster knobs down the left wall, back to front */
+export const KNOBS = [540, 668, 790, 872];
 
 export interface Art {
   scale: number;
@@ -209,38 +211,12 @@ const pInner = (g: Ctx) => rr(g, HOUSE.x0 + RIM, HOUSE.y0 + RIM, HOUSE.x1 - RIM,
 const pFloor = (g: Ctx) => rr(g, FLOOR.x0, FLOOR.y0, FLOOR.x1, FLOOR.y1, FLOOR.r);
 const pMotor = (g: Ctx) => rr(g, MOTOR.x0, MOTOR.y0, MOTOR.x1, MOTOR.y1, MOTOR.r);
 const pCarr = (g: Ctx) => rr(g, CARR.x0, CARR.y0, CARR.x1, CARR.y1, 6);
-const pSlot = (g: Ctx) => rr(g, SLOT.x0, SLOT.y0, SLOT.x1, SLOT.y1, 9);
 const pMat = (g: Ctx) => rr(g, MAT.x0, MAT.y0, MAT.x1, MAT.y1, MAT.r);
-function pGuard(g: Ctx) {
-  g.beginPath();
-  g.arc(DISC.x, DISC.y, GUARD.r1, GUARD.a0, GUARD.a1);
-  g.arc(DISC.x, DISC.y, GUARD.r0, GUARD.a1, GUARD.a0, true);
-  g.closePath();
-}
-function pRods(g: Ctx) {
-  g.beginPath();
-  for (const s of [-1, 1]) {
-    const ox = ROD_N.x * ROD.off * s, oy = ROD_N.y * ROD.off * s;
-    const hx = ROD_N.x * ROD.r, hy = ROD_N.y * ROD.r;
-    g.moveTo(ROD.ax + ox - hx, ROD.ay + oy - hy);
-    g.lineTo(ROD.bx + ox - hx, ROD.by + oy - hy);
-    g.lineTo(ROD.bx + ox + hx, ROD.by + oy + hy);
-    g.lineTo(ROD.ax + ox + hx, ROD.ay + oy + hy);
-    g.closePath();
-  }
-}
-const bracketAt = (g: Ctx, end: number, f: () => void) => {
-  g.save();
-  g.translate(end ? ROD.bx : ROD.ax, end ? ROD.by : ROD.ay);
-  g.rotate(ROD_ANGLE);
-  f();
-  g.restore();
-};
 
 export function hosePath() {
   const seg = [
-    [392, 856, 392, 960, 566, 972, 486, 1034],
-    [486, 1034, 420, 1086, 250, 1112, HOSE_END.x + 2, HOSE_END.y + 6],
+    [OUTLET.x, 856, OUTLET.x, 940, 470, 968, 404, 1040],
+    [404, 1040, 350, 1084, 240, 1112, HOSE_END.x + 2, HOSE_END.y + 6],
   ];
   const pts: { x: number; y: number; nx: number; ny: number }[] = [];
   for (const [x0, y0, x1, y1, x2, y2, x3, y3] of seg)
@@ -492,40 +468,87 @@ export function paintHoseGloss(g: Ctx, pts: Art['hose']) {
 }
 
 // ---------------------------------------------------------------------- housing
+/** Feed and angle adjusters on the left wall: knurled black knobs, the front two on turned aluminium drums. */
+const KNOB_SPEC = [
+  { y: KNOBS[0], dl: 8, dr: 12, kl: 24, kr: 16 },
+  { y: KNOBS[1], dl: 8, dr: 12, kl: 24, kr: 16 },
+  { y: KNOBS[2], dl: 24, dr: 21, kl: 21, kr: 17 },
+  { y: KNOBS[3], dl: 18, dr: 15, kl: 21, kr: 16 },
+];
 function paintKnobs(g: Ctx, s: number) {
-  KNOBS.forEach((x, i) => {
-    // every other one sits on a fat aluminium drum, like the feed adjusters on the real machine
-    const big = i % 2 === 1, cw = big ? 23 : 14, kw = big ? 20 : 17, ky = big ? 880 : 874;
-    shadow(g, s, () => rr(g, x - kw, 866, x + kw, 908, 5), 5, 2, 5, 0.55);
-    g.fillStyle = lin(g, x - cw, 0, x + cw, 0, [[0, '#565c61'], [0.22, '#f2f4f5'], [0.45, '#b9bfc4'], [0.8, '#757c82'], [1, '#3b4045']]);
-    rr(g, x - cw, 857, x + cw, ky + 2, 2);
+  const wx = HOUSE.x0;
+  for (const k of KNOB_SPEC) {
+    const x1 = wx, x0 = wx - k.dl, kx0 = x0 - k.kl, y = k.y;
+    shadow(g, s, () => { g.beginPath(); g.rect(kx0, y - k.kr, x1 - kx0, k.kr * 2); }, 6, 4, 7, 0.55);
+    // drum or collar: a cylinder lying along x, so the light runs across it in y
+    g.fillStyle = lin(g, 0, y - k.dr, 0, y + k.dr, [[0, '#4d5358'], [0.2, '#f2f4f5'], [0.42, '#bcc2c6'], [0.78, '#737a80'], [1, '#33383c']]);
+    rr(g, x0, y - k.dr, x1 + 2, y + k.dr, 2);
     g.fill();
-    // turned grooves and the shadowed lower edge of the collar
     g.fillStyle = 'rgba(0,0,0,0.22)';
-    for (let y = 862; y < ky - 2; y += big ? 6 : 8) g.fillRect(x - cw, y, cw * 2, 0.8);
-    g.fillStyle = 'rgba(255,255,255,0.5)';
-    g.fillRect(x - cw + 1, 857.6, cw * 2 - 2, 1);
-    g.fillStyle = 'rgba(0,0,0,0.4)';
-    g.fillRect(x - cw, ky - 1, cw * 2, 1.4);
-    g.fillStyle = lin(g, x - kw, 0, x + kw, 0, [[0, '#050505'], [0.28, '#3e4042'], [0.45, '#2a2b2d'], [0.8, '#101011'], [1, '#000']]);
-    rr(g, x - kw, ky, x + kw, 906, 4);
+    for (let x = x0 + 3; x < x1 - 1; x += k.dl > 12 ? 4 : 3) g.fillRect(x, y - k.dr, 0.7, k.dr * 2);
+    if (k.dl > 12) {
+      // engraved scale round the drum
+      g.fillStyle = 'rgba(20,24,28,0.75)';
+      for (let i = -3; i <= 3; i++) g.fillRect(x0 + 3, y + i * (k.dr / 4.2) - 0.35, i === 0 ? 8 : 4.5, 0.7);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.45)';
+    g.fillRect(x0 + 0.6, y - k.dr + 1, 1, k.dr * 2 - 2);
+    // knurled knob
+    g.fillStyle = lin(g, 0, y - k.kr, 0, y + k.kr, [[0, '#060606'], [0.24, '#45474a'], [0.42, '#2a2b2d'], [0.78, '#0f0f10'], [1, '#000']]);
+    rr(g, kx0, y - k.kr, x0 + 1, y + k.kr, 4);
     g.fill();
     g.save();
-    rr(g, x - kw, ky, x + kw, 906, 4);
+    rr(g, kx0, y - k.kr, x0 + 1, y + k.kr, 4);
     g.clip();
     g.lineWidth = 0.9;
-    for (let k = -kw; k <= kw; k += 2.6) {
-      const sh = 1 - Math.abs(k) / (kw + 3);
-      g.strokeStyle = 'rgba(0,0,0,0.75)';
-      g.beginPath(); g.moveTo(x + k, ky); g.lineTo(x + k, 902); g.stroke();
-      g.strokeStyle = `rgba(255,255,255,${0.16 * sh})`;
-      g.beginPath(); g.moveTo(x + k + 0.9, ky); g.lineTo(x + k + 0.9, 902); g.stroke();
+    for (let a = -1.45; a <= 1.45; a += 0.16) {
+      const ky = y + Math.sin(a) * k.kr, sh = Math.cos(a);
+      g.strokeStyle = 'rgba(0,0,0,0.8)';
+      g.beginPath(); g.moveTo(kx0 + 2, ky); g.lineTo(x0 - 1, ky); g.stroke();
+      g.strokeStyle = `rgba(255,255,255,${0.17 * sh * sh})`;
+      g.beginPath(); g.moveTo(kx0 + 2, ky + 0.9); g.lineTo(x0 - 1, ky + 0.9); g.stroke();
     }
-    g.fillStyle = lin(g, 0, 900, 0, 906, [[0, 'rgba(255,255,255,0.0)'], [0.4, 'rgba(255,255,255,0.22)'], [1, 'rgba(0,0,0,0.5)']]);
-    g.fillRect(x - kw, 900, kw * 2, 6);
+    g.fillStyle = lin(g, kx0, 0, kx0 + 6, 0, [[0, 'rgba(0,0,0,0.55)'], [0.5, 'rgba(255,255,255,0.12)'], [1, 'rgba(255,255,255,0)']]);
+    g.fillRect(kx0, y - k.kr, 6, k.kr * 2);
     g.restore();
-  });
+  }
 }
+
+/** Two braided air lines and the orange coupler, out through the back of the left wall. */
+function paintAirLines(g: Ctx, s: number) {
+  const lines: [number[], number, string][] = [
+    [[52, 192, 24, 190, 10, 168, -6, 128], 11, 'rgba(150,186,132,0.75)'],
+    [[52, 212, 26, 214, 8, 196, -10, 176], 7, 'rgba(120,160,104,0.85)'],
+  ];
+  for (const [[x0, y0, x1, y1, x2, y2, x3, y3], w, c] of lines) {
+    g.save();
+    g.lineCap = 'round';
+    g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 5 * s; g.shadowOffsetX = 2 * s; g.shadowOffsetY = 4 * s;
+    g.strokeStyle = c; g.lineWidth = w;
+    g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x1, y1, x2, y2, x3, y3); g.stroke();
+    g.restore();
+    g.save();
+    g.lineCap = 'round';
+    g.setLineDash([1.4, 2.2]);
+    g.strokeStyle = 'rgba(236,246,230,0.4)'; g.lineWidth = w - 3;
+    g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x1, y1, x2, y2, x3, y3); g.stroke();
+    g.setLineDash([]);
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(x0, y0 - w * 0.25); g.bezierCurveTo(x1, y1 - w * 0.25, x2 - w * 0.2, y2, x3 - w * 0.2, y3); g.stroke();
+    g.restore();
+  }
+  // quick coupler on the thin line
+  g.save();
+  g.translate(22, 208);
+  g.rotate(-0.55);
+  g.fillStyle = 'rgba(0,0,0,0.35)'; rr(g, -8, -4, 10, 8, 2); g.fill();
+  g.fillStyle = lin(g, 0, -5, 0, 5, [[0, '#ff9a4a'], [0.45, '#f06a14'], [1, '#a83c00']]);
+  rr(g, -9, -5, 9, 5, 2); g.fill();
+  g.fillStyle = lin(g, 0, -4, 0, 4, [[0, '#e9ecee'], [1, '#7f868c']]);
+  g.fillRect(9, -3.5, 5, 7);
+  g.restore();
+}
+
 function wallQuad(g: Ctx, side: number) {
   const ox0 = HOUSE.x0 + RIM, oy0 = HOUSE.y0 + RIM, ox1 = HOUSE.x1 - RIM, oy1 = HOUSE.y1 - RIM;
   const { x0, y0, x1, y1 } = FLOOR;
@@ -627,7 +650,7 @@ function paintHousing(g: Ctx, s: number, R: () => number, deep: boolean) {
   }
   chips(g, R, 50, () => [FLOOR.x0 + R() * 584, FLOOR.y0 + R() * 616], 3.2);
   chips(g, R, 26, () => [OUTLET.x + (R() - 0.5) * 90, OUTLET.y + (R() - 0.7) * 60], 3.4);
-  chips(g, R, 40, () => [590 + R() * 90, 530 + R() * 280], 3);
+  chips(g, R, 40, () => [CARR.x1 + R() * 110, CARR.y0 + R() * 110], 3);
   // contact shadow all round
   g.strokeStyle = 'rgba(15,45,0,0.42)';
   g.shadowColor = 'rgba(15,45,0,0.6)';
@@ -670,11 +693,30 @@ function paintHousing(g: Ctx, s: number, R: () => number, deep: boolean) {
     chips(g, R, 14, () => [cx + (R() - 0.5) * 22, cy + (R() - 0.5) * 22], 3.2);
   grain(g, s, 0.05);
   g.restore();
-  for (const x of [180, 390, 600]) { screw(g, x, HOUSE.y0 + 7, 3, false, R() * 3); screw(g, x, HOUSE.y1 - 7, 3, false, R() * 3); }
-  for (const y of [330, 660]) { screw(g, HOUSE.x1 - 7, y, 3, false, R() * 3); if (!deep) screw(g, HOUSE.x0 + 7, y, 3, false, R() * 3); }
-  screw(g, HOUSE.x0 + 7, 300, 3, false, 1);
+  for (const x of [180, 560, 640]) screw(g, x, HOUSE.y0 + 7, 3, false, R() * 3);
+  for (const y of [330, 660]) if (!deep || y < BAY.y0 - 30 || y > BAY.y1 + 10) screw(g, HOUSE.x1 - 7, y, 3, false, R() * 3);
+  for (const y of [300, 440]) screw(g, HOUSE.x0 + 7, y, 3, false, R() * 3);
+  // scale marks on the rim over each adjuster knob
   g.fillStyle = 'rgba(20,40,0,0.75)';
-  for (const x of KNOBS) for (let k = -2; k <= 2; k++) g.fillRect(x + k * 5 - 0.4, HOUSE.y1 - (k === 0 ? 10 : 7), 0.9, k === 0 ? 7 : 4);
+  for (const y of KNOBS) if (y < PLATE.y0) for (let k = -2; k <= 2; k++) g.fillRect(HOUSE.x0 + 1, y + k * 5 - 0.4, k === 0 ? 7 : 4, 0.9);
+  // lid catch: a threaded stud in the back rim and the wire hook that holds the lid open
+  {
+    const hx = 336, hy = HOUSE.y0 + 7;
+    g.fillStyle = 'rgba(0,0,0,0.35)'; circ(g, hx + 1.5, hy + 2.5, 7.5); g.fill();
+    g.fillStyle = '#26282b';
+    g.beginPath();
+    for (let i = 0; i < 6; i++) g.lineTo(hx + Math.cos((i * TAU) / 6) * 7.5, hy + Math.sin((i * TAU) / 6) * 7.5);
+    g.fill();
+    g.fillStyle = rad(g, hx - 1, hy - 1, 0, 5, [[0, '#9aa0a5'], [1, '#2c3034']]);
+    circ(g, hx, hy, 4.4); g.fill();
+    g.save();
+    g.lineCap = 'round';
+    g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 3.4;
+    g.beginPath(); g.moveTo(hx + 8, hy + 3); g.lineTo(hx + 26, hy + 4); g.arc(hx + 30, hy + 9, 6, -2.2, 1.6); g.stroke();
+    g.strokeStyle = '#c9ced2'; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(hx + 6, hy); g.lineTo(hx + 24, hy + 1); g.arc(hx + 28, hy + 6, 6, -2.2, 1.6); g.stroke();
+    g.restore();
+  }
   // rating plate on the right rim
   g.save();
   g.translate(HOUSE.x1 - 7, 760);
@@ -710,418 +752,567 @@ function paintHousing(g: Ctx, s: number, R: () => number, deep: boolean) {
   g.beginPath(); g.arc(OUTLET.x, OUTLET.y, OUTLET.r - 0.6, 3.3, 4.9); g.stroke();
 }
 
-/** Closing day: the left side panel is off and the chassis shows. */
+/** Closing day: the right side panel is off and the chassis channel behind it shows. */
 function paintBay(g: Ctx, s: number, R: () => number) {
-  const y0 = BAY.y0, y1 = BAY.y1 + 34;
+  const y0 = BAY.y0, y1 = BAY.y1, xr = HOUSE.x1 + 2;
   g.save();
   g.beginPath();
-  g.rect(HOUSE.x0 - 2, y0, FLOOR.x0 - HOUSE.x0 + 3, y1 - y0);
+  g.rect(FLOOR.x1 - 2, y0, xr - FLOOR.x1 + 4, y1 - y0);
   g.clip();
   g.fillStyle = '#9a9b97';
-  g.fillRect(HOUSE.x0 - 2, y0, 60, y1 - y0);
-  g.fillStyle = lin(g, BAY.x0, 0, FLOOR.x0, 0, [[0, '#4f8600'], [0.5, '#6fb400'], [1, '#7cc600']]);
-  g.fillRect(BAY.x0, y0, FLOOR.x0 - BAY.x0 + 2, BAY.y1 - y0);
+  g.fillRect(BAY.x1, y0, 60, y1 - y0);
+  g.fillStyle = lin(g, BAY.x1, 0, FLOOR.x1, 0, [[0, '#4f8600'], [0.5, '#6fb400'], [1, '#7cc600']]);
+  g.fillRect(FLOOR.x1 - 2, y0, BAY.x1 - FLOOR.x1 + 2, y1 - y0);
   g.fillStyle = lin(g, 0, y0, 0, y0 + 26, [[0, 'rgba(0,20,0,0.6)'], [1, 'rgba(0,20,0,0)']]);
-  g.fillRect(BAY.x0, y0, 50, 26);
-  g.fillStyle = lin(g, FLOOR.x0 - 14, 0, FLOOR.x0 + 2, 0, [[0, 'rgba(0,20,0,0)'], [1, 'rgba(0,20,0,0.25)']]);
-  g.fillRect(FLOOR.x0 - 14, y0, 16, BAY.y1 - y0);
-  chips(g, R, 30, () => [BAY.x0 + R() * 40, y0 + R() * (BAY.y1 - y0)], 3);
+  g.fillRect(FLOOR.x1, y0, 50, 26);
+  g.fillStyle = lin(g, FLOOR.x1 + 14, 0, FLOOR.x1 - 2, 0, [[0, 'rgba(0,20,0,0)'], [1, 'rgba(0,20,0,0.25)']]);
+  g.fillRect(FLOOR.x1 - 2, y0, 16, y1 - y0);
+  chips(g, R, 30, () => [FLOOR.x1 + R() * 40, y0 + R() * (y1 - y0)], 3);
   // sill of the frame
-  g.fillStyle = lin(g, HOUSE.x0, 0, BAY.x0, 0, [[0, '#93e600'], [1, '#5f9c00']]);
-  g.fillRect(HOUSE.x0, y0, BAY.x0 - HOUSE.x0, y1 - y0);
-  g.fillStyle = '#6aad00';
-  g.fillRect(HOUSE.x0, BAY.y1, FLOOR.x0 - HOUSE.x0, y1 - BAY.y1);
+  g.fillStyle = lin(g, BAY.x1, 0, HOUSE.x1, 0, [[0, '#5f9c00'], [1, '#93e600']]);
+  g.fillRect(BAY.x1, y0, HOUSE.x1 - BAY.x1, y1 - y0);
   g.restore();
   // frame posts and the empty panel fixings
-  for (const y of [y0 - 4, BAY.y1 + 6]) {
-    g.fillStyle = lin(g, HOUSE.x0, y, HOUSE.x0, y + 26, [[0, '#a2f214'], [1, '#79c000']]);
-    rr(g, HOUSE.x0, y, FLOOR.x0 - 2, y + 26, 3);
+  for (const y of [y0 - 22, y1 - 4]) {
+    g.fillStyle = lin(g, 0, y, 0, y + 26, [[0, '#a2f214'], [1, '#79c000']]);
+    rr(g, FLOOR.x1 + 2, y, HOUSE.x1, y + 26, 3);
     g.fill();
-    bevel(g, () => rr(g, HOUSE.x0, y, FLOOR.x0 - 2, y + 26, 3), 1.2, 0.5, 0.4);
+    bevel(g, () => rr(g, FLOOR.x1 + 2, y, HOUSE.x1, y + 26, 3), 1.2, 0.5, 0.4);
     g.fillStyle = '#0c0d0c';
-    circ(g, HOUSE.x0 + 12, y + 13, 2.6); g.fill();
-    circ(g, HOUSE.x0 + 36, y + 13, 2.6); g.fill();
+    circ(g, HOUSE.x1 - 12, y + 13, 2.6); g.fill();
+    circ(g, HOUSE.x1 - 36, y + 13, 2.6); g.fill();
   }
-  // flex conduit up to the motor housing
-  g.save();
-  g.lineCap = 'butt';
-  g.strokeStyle = '#3a3d40';
-  g.lineWidth = 9;
-  g.beginPath(); g.moveTo(66, y0 + 22); g.lineTo(66, y0 + 44); g.stroke();
-  g.strokeStyle = 'rgba(255,255,255,0.18)';
-  g.lineWidth = 1;
-  for (let y = y0 + 23; y < y0 + 44; y += 3) { g.beginPath(); g.moveTo(61.5, y); g.lineTo(70.5, y); g.stroke(); }
-  g.restore();
 }
 
+/** The motor sits under a plain green sheet-steel box in the back right corner. */
 function paintMotor(g: Ctx, s: number, R: () => number) {
-  shadow(g, s, () => pMotor(g), 12, 5, 8, 0.6);
-  g.fillStyle = lin(g, MOTOR.x0, MOTOR.y0, MOTOR.x1, MOTOR.y1, STEEL);
-  pMotor(g);
-  g.fill();
+  const { x0, y0, x1, y1, r } = MOTOR;
+  shadow(g, s, () => pMotor(g), 14, 6, 10, 0.6);
+  // a sliver of the front face, then the top
+  g.fillStyle = lin(g, 0, y1 - 10, 0, y1, [[0, '#4f8a00'], [1, '#3b6a00']]);
+  rr(g, x0, y0 + 8, x1, y1, r); g.fill();
+  const top = () => rr(g, x0, y0, x1, y1 - 7, r);
+  g.fillStyle = lin(g, x0, y0, x1, y1, [[0, '#a3f515'], [0.5, '#8fe000'], [1, '#7dc800']]);
+  top(); g.fill();
   g.save();
-  pMotor(g);
-  g.clip();
-  brushed(g, R, MOTOR.x0, MOTOR.y0, MOTOR.x1, MOTOR.y1, false, 900, 0.22);
-  // soft reflection band
-  g.fillStyle = lin(g, MOTOR.x0, MOTOR.y0, MOTOR.x0 + 120, MOTOR.y1, [[0, 'rgba(255,255,255,0)'], [0.45, 'rgba(255,255,255,0.22)'], [0.55, 'rgba(255,255,255,0.05)'], [1, 'rgba(255,255,255,0)']]);
-  g.fillRect(MOTOR.x0, MOTOR.y0, 220, 200);
-  g.restore();
-  bevel(g, () => pMotor(g), 2.4, 0.85, 0.45);
-  // cover plate
-  const cx0 = MOTOR.x0 + 13, cy0 = MOTOR.y0 + 13, cx1 = MOTOR.x1 - 13, cy1 = MOTOR.y1 - 13;
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  rr(g, cx0 + 0.8, cy0 + 1.2, cx1 + 0.8, cy1 + 1.2, 5);
-  g.fill();
-  g.fillStyle = lin(g, cx0, cy0, cx1, cy1, [[0, '#cfd3d6'], [0.5, '#bcc1c5'], [1, '#a8aeb3']]);
-  rr(g, cx0, cy0, cx1, cy1, 5);
-  g.fill();
-  g.save();
-  rr(g, cx0, cy0, cx1, cy1, 5);
-  g.clip();
-  brushed(g, R, cx0, cy0, cx1, cy1, true, 600, 0.2);
-  g.restore();
-  bevel(g, () => rr(g, cx0, cy0, cx1, cy1, 5), 1.2, 0.8, 0.35);
-  for (const [x, y] of [[cx0 + 9, cy0 + 9], [cx1 - 9, cy0 + 9], [cx0 + 9, cy1 - 9], [cx1 - 9, cy1 - 9], [(cx0 + cx1) / 2, cy0 + 9], [(cx0 + cx1) / 2, cy1 - 9]]) screw(g, x, y, 4.2, true, R() * 3);
-  // louvres
-  for (let i = 0; i < 7; i++) {
-    const y = cy0 + 100 + i * 9;
-    g.fillStyle = '#16181a';
-    rr(g, cx0 + 20, y, cx0 + 82, y + 4.2, 2);
-    g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.75)';
-    g.fillRect(cx0 + 21, y + 4.4, 60, 0.9);
-    g.fillStyle = 'rgba(0,0,0,0.25)';
-    g.fillRect(cx0 + 21, y - 1.2, 60, 1);
+  top(); g.clip();
+  g.fillStyle = lin(g, x0, y0, x0 + 160, y1, [[0, 'rgba(255,255,230,0)'], [0.45, 'rgba(255,255,230,0.16)'], [0.56, 'rgba(255,255,230,0.03)'], [1, 'rgba(255,255,230,0)']]);
+  g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  for (let i = 0; i < 90; i++) {
+    const x = x0 + R() * (x1 - x0), y = y0 + R() * (y1 - y0), a = R() * TAU, l = 4 + R() * R() * 40;
+    g.strokeStyle = R() < 0.6 ? `rgba(225,255,160,${0.12 + R() * 0.2})` : `rgba(40,80,0,${0.1 + R() * 0.2})`;
+    g.lineWidth = 0.7;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
   }
-  // isolator switch
-  const sx = cx1 - 46, sy = cy0 + 60;
-  g.fillStyle = 'rgba(0,0,0,0.35)';
-  rr(g, sx - 26, sy - 25, sx + 28, sy + 29, 4); g.fill();
-  g.fillStyle = '#f0c400';
-  rr(g, sx - 27, sy - 27, sx + 27, sy + 27, 4); g.fill();
-  bevel(g, () => rr(g, sx - 27, sy - 27, sx + 27, sy + 27, 4), 1, 0.5, 0.3);
-  g.fillStyle = '#1b1c1e';
-  g.font = '600 6px "Barlow Condensed", sans-serif';
-  g.textAlign = 'center';
-  g.fillText('O', sx - 19, sy - 17);
-  g.fillText('I', sx, sy - 19.5);
-  g.fillStyle = 'rgba(0,0,0,0.4)';
-  circ(g, sx + 1.5, sy + 3, 17); g.fill();
-  g.fillStyle = rad(g, sx - 4, sy - 5, 1, 19, [[0, '#ff5a4a'], [0.7, '#c91a12'], [1, '#8a0e08']]);
-  circ(g, sx, sy, 16); g.fill();
-  g.save();
-  g.translate(sx, sy);
-  g.rotate(-0.0);
-  g.fillStyle = 'rgba(0,0,0,0.35)';
-  rr(g, -5, -17.5, 7, 19.5, 3); g.fill();
-  g.fillStyle = lin(g, -6, 0, 6, 0, [[0, '#ff6a5a'], [0.5, '#e02a20'], [1, '#9c120b']]);
-  rr(g, -6, -19, 6, 19, 3); g.fill();
-  g.fillStyle = '#fff';
-  g.fillRect(-0.8, -16, 1.6, 9);
+  chips(g, R, 40, () => [x0 + R() * (x1 - x0), R() < 0.5 ? y0 + R() * 4 : y1 - 8 - R() * 4], 2.2);
+  grain(g, s, 0.05);
   g.restore();
-  // warning label
-  const lx = cx0 + 50, ly = cy0 + 52;
-  g.fillStyle = '#f2c500';
-  g.strokeStyle = '#17181a';
-  g.lineWidth = 2.6;
-  g.lineJoin = 'round';
-  g.beginPath();
-  g.moveTo(lx, ly - 24); g.lineTo(lx + 25, ly + 18); g.lineTo(lx - 25, ly + 18); g.closePath();
-  g.fill(); g.stroke();
-  g.fillStyle = '#17181a';
-  g.beginPath();
-  g.moveTo(lx + 3, ly - 12); g.lineTo(lx - 6, ly + 3); g.lineTo(lx - 0.5, ly + 3); g.lineTo(lx - 4, ly + 14); g.lineTo(lx + 7, ly - 1.5); g.lineTo(lx + 1, ly - 1.5); g.closePath();
-  g.fill();
+  bevel(g, top, 2, 0.55, 0.4);
+  // folded seam of the cover and its fixings
+  g.strokeStyle = 'rgba(20,60,0,0.45)'; g.lineWidth = 1;
+  rr(g, x0 + 10, y0 + 10, x1 - 10, y1 - 17, 4); g.stroke();
+  g.strokeStyle = 'rgba(220,255,140,0.35)';
+  rr(g, x0 + 11, y0 + 11, x1 - 9, y1 - 16, 4); g.stroke();
+  for (const [x, y] of [[x0 + 18, y0 + 18], [x1 - 18, y0 + 18], [x0 + 18, y1 - 25], [x1 - 18, y1 - 25]]) screw(g, x, y, 3.2, false, R() * 3);
   // rating plate
-  g.fillStyle = '#e3e5e6';
-  g.fillRect(cx0 + 98, cy0 + 110, 74, 44);
-  g.strokeStyle = 'rgba(0,0,0,0.35)';
-  g.lineWidth = 0.6;
-  g.strokeRect(cx0 + 98, cy0 + 110, 74, 44);
+  const px = x0 + 34, py = y1 - 60;
+  g.fillStyle = lin(g, px, py, px + 76, py + 28, [[0, '#d5d8da'], [0.5, '#eef0f1'], [1, '#b5babe']]);
+  g.fillRect(px, py, 76, 28);
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 0.6; g.strokeRect(px, py, 76, 28);
   g.fillStyle = '#2a2d30';
+  g.font = '600 5.2px "Barlow Condensed", sans-serif';
   g.textAlign = 'left';
-  g.font = '600 5.4px "Barlow Condensed", sans-serif';
-  ['MOTOR 3~   IP54', '230/400 V   50 Hz', '0.75 kW   2.9 A', '2800 min⁻¹   S1'].forEach((t, i) => g.fillText(t, cx0 + 103, cy0 + 120 + i * 9));
-  for (const [x, y] of [[cx0 + 101, cy0 + 113], [cx0 + 169, cy0 + 113], [cx0 + 101, cy0 + 151], [cx0 + 169, cy0 + 151]]) { g.fillStyle = '#8d9398'; circ(g, x, y, 1.1); g.fill(); }
-  // cable gland
-  const gx = cx0 + 34, gy = cy0 + 20;
-  g.fillStyle = 'rgba(0,0,0,0.4)'; circ(g, gx + 1.5, gy + 2.5, 11); g.fill();
+  ['MOTOR 3~  IP54  0.75 kW', '230/400 V  50 Hz  2.9 A', '2800 min⁻¹   S1'].forEach((t, i) => g.fillText(t, px + 4, py + 8 + i * 7.6));
+  // cable gland on the left face
+  const gx = x0 + 2, gy = y1 - 30;
   g.fillStyle = '#2b2d30';
   g.beginPath();
-  for (let i = 0; i < 6; i++) g.lineTo(gx + Math.cos((i * TAU) / 6) * 10.5, gy + Math.sin((i * TAU) / 6) * 10.5);
+  for (let i = 0; i < 6; i++) g.lineTo(gx + Math.cos((i * TAU) / 6) * 8, gy + Math.sin((i * TAU) / 6) * 8);
   g.fill();
-  g.fillStyle = rad(g, gx - 2, gy - 2, 0, 8, [[0, '#5a5d61'], [1, '#17181a']]);
-  circ(g, gx, gy, 6.5); g.fill();
+  g.fillStyle = rad(g, gx - 2, gy - 2, 0, 6, [[0, '#5a5d61'], [1, '#17181a']]);
+  circ(g, gx, gy, 5); g.fill();
+}
+
+/** Grey motor leads from the gland down under the web. */
+function paintCables(g: Ctx, s: number) {
+  const gy = MOTOR.y1 - 30;
+  const paths: number[][] = [
+    [MOTOR.x0 + 2, gy - 2, 410, gy + 10, 470, 380, 462, 486],
+    [MOTOR.x0 + 2, gy + 2, 418, gy + 30, 500, 400, 492, 486],
+  ];
+  g.save();
+  g.lineCap = 'round';
+  for (const [a, b, c, d, e, f, h2, i2] of paths) {
+    g.save();
+    g.shadowColor = 'rgba(0,30,0,0.5)'; g.shadowBlur = 4 * s; g.shadowOffsetX = 2 * s; g.shadowOffsetY = 3 * s;
+    g.strokeStyle = '#7d8286'; g.lineWidth = 5.5;
+    g.beginPath(); g.moveTo(a, b); g.bezierCurveTo(c, d, e, f, h2, i2); g.stroke();
+    g.restore();
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(a - 1, b - 1.6); g.bezierCurveTo(c - 1, d - 1.6, e - 1.4, f - 1, h2 - 1.6, i2); g.stroke();
+  }
+  g.restore();
 }
 
 function paintPulley(g: Ctx, s: number, R: () => number) {
   const { x, y, r } = PULLEY;
-  shadow(g, s, () => circ(g, x, y, r), 12, 5, 8, 0.6);
-  g.fillStyle = '#4b4f53';
-  circ(g, x, y, r); g.fill();
-  // V grooves
-  const rings: [number, string, number][] = [
-    [r - 1.2, '#9aa0a5', 2.4], [r - 4.5, '#25282b', 4.4], [r - 8.6, '#8a9095', 3.2], [r - 12.6, '#1d2022', 4.6],
-    [r - 16.8, '#878d92', 3.2], [r - 20.8, '#1d2022', 4.6], [r - 24.6, '#9aa0a5', 3],
-  ];
-  for (const [rr2, c, w] of rings) { g.strokeStyle = c; g.lineWidth = w; circ(g, x, y, rr2); g.stroke(); }
-  // lit side of each groove wall
-  g.lineWidth = 1;
-  for (const rr2 of [r - 2.6, r - 10.4, r - 18.6]) {
-    g.strokeStyle = 'rgba(255,255,255,0.5)';
-    g.beginPath(); g.arc(x, y, rr2, 2.6, 4.6); g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,0.22)';
-    g.beginPath(); g.arc(x, y, rr2, -0.4, 1.0); g.stroke();
+  // cast arm under the pulley, running forward to the shelf it pivots on
+  const arm = () => {
+    g.beginPath();
+    g.moveTo(x - 24, y + 8);
+    g.quadraticCurveTo(x - 10, y + 52, 252, 352);
+    g.lineTo(290, 366);
+    g.quadraticCurveTo(300, 344, 286, 330);
+    g.lineTo(x + 30, y - 6);
+    g.closePath();
+  };
+  shadow(g, s, arm, 8, 4, 6, 0.55);
+  g.fillStyle = lin(g, x, y, 290, 366, [[0, '#4a4d50'], [0.5, '#3a3d40'], [1, '#2c2e31']]);
+  arm(); g.fill();
+  g.save(); arm(); g.clip();
+  for (let i = 0; i < 260; i++) { g.fillStyle = R() < 0.5 ? `rgba(255,255,255,${R() * 0.08})` : `rgba(0,0,0,${R() * 0.18})`; circ(g, x - 30 + R() * 140, y - 20 + R() * 120, 0.5 + R()); g.fill(); }
+  g.restore();
+  bevel(g, arm, 1.4, 0.3, 0.5);
+  g.fillStyle = 'rgba(255,255,255,0.22)';
+  g.font = '700 7px "Barlow Condensed", sans-serif';
+  g.textAlign = 'center';
+  g.save(); g.translate(264, 344); g.rotate(0.5); g.fillText('B28', 0, 2); g.restore();
+  screw(g, 276, 352, 4.4, true, 0.4);
+
+  // the ribs show down the near side, where the pulley leans toward the operator
+  shadow(g, s, () => circ(g, x - 6, y + 7, r), 12, 5, 8, 0.55);
+  for (let k = 6; k >= 1; k--) {
+    const ox = -k * 1.25, oy = k * 1.35;
+    g.fillStyle = k % 2 ? '#2a2d30' : '#9aa0a5';
+    circ(g, x + ox, y + oy, r - 0.5); g.fill();
+    if (k % 2 === 0) { g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 0.8; g.beginPath(); g.arc(x + ox, y + oy, r - 1, 1.7, 3.6); g.stroke(); }
   }
-  // web
-  const wr = r - 26.5;
-  const cg = g.createConicGradient(0.4, x, y);
-  for (const [o, c] of [[0, '#7d8388'], [0.12, '#b9bec2'], [0.25, '#70767b'], [0.4, '#5d6368'], [0.6, '#a9aeb3'], [0.75, '#6b7176'], [0.9, '#5d6368'], [1, '#7d8388']] as [number, string][]) cg.addColorStop(o, c);
+  // turned aluminium face
+  const cg = g.createConicGradient(0.5, x, y);
+  for (const [o, c] of [[0, '#c3c8cc'], [0.12, '#eef0f1'], [0.26, '#a9afb4'], [0.42, '#8b9197'], [0.6, '#dfe2e4'], [0.76, '#a2a8ad'], [0.9, '#878d93'], [1, '#c3c8cc']] as [number, string][]) cg.addColorStop(o, c);
   g.fillStyle = cg;
-  circ(g, x, y, wr); g.fill();
-  g.save();
-  circ(g, x, y, wr); g.clip();
+  circ(g, x, y, r); g.fill();
+  g.save(); circ(g, x, y, r); g.clip();
   g.lineWidth = 0.5;
-  for (let i = 0; i < 160; i++) {
-    const rr2 = 26 + R() * (wr - 26), a = R() * TAU;
-    g.strokeStyle = R() < 0.5 ? `rgba(255,255,255,${R() * 0.2})` : `rgba(10,14,18,${R() * 0.25})`;
+  for (let i = 0; i < 180; i++) {
+    const rr2 = 30 + R() * (r - 30), a = R() * TAU;
+    g.strokeStyle = R() < 0.5 ? `rgba(255,255,255,${R() * 0.25})` : `rgba(10,14,18,${R() * 0.22})`;
     g.beginPath(); g.arc(x, y, rr2, a, a + 0.4 + R() * 1.6); g.stroke();
   }
-  g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 3;
-  circ(g, x, y, wr); g.stroke();
   g.restore();
-  // hub
-  g.fillStyle = 'rgba(0,0,0,0.4)'; circ(g, x + 1.5, y + 2.5, 28); g.fill();
-  const hg = g.createConicGradient(-0.9, x, y);
-  for (const [o, c] of [[0, '#f6f7f8'], [0.14, '#b5bbc0'], [0.3, '#8a9096'], [0.5, '#eef0f1'], [0.66, '#a4aaaf'], [0.82, '#858b91'], [1, '#f6f7f8']] as [number, string][]) hg.addColorStop(o, c);
-  g.fillStyle = hg;
-  circ(g, x, y, 26); g.fill();
-  g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 1; circ(g, x, y, 25.4); g.stroke();
-  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1; circ(g, x, y, 17); g.stroke();
-  g.fillStyle = rad(g, x - 2, y - 3, 1, 13, [[0, '#d9dcdf'], [1, '#7c8388']]);
-  circ(g, x, y, 11); g.fill();
-  g.strokeStyle = '#2c3034'; g.lineWidth = 1; circ(g, x, y, 11); g.stroke();
-  g.fillStyle = '#1e2124';
-  g.fillRect(x - 2.6, y - 15, 5.2, 6);
-  screw(g, x + 19.5, y + 6, 2.6, true, 0.3);
-}
-
-function paintRails(g: Ctx, s: number) {
-  for (const r of RAILS) {
-    shadow(g, s, () => { g.beginPath(); g.rect(r.x, RAIL_Y0, r.w, RAIL_Y1 - RAIL_Y0); }, 5, 3, 4, 0.5);
-    g.fillStyle = lin(g, r.x, 0, r.x + r.w, 0, ROD_STOPS);
-    g.fillRect(r.x, RAIL_Y0, r.w, RAIL_Y1 - RAIL_Y0);
-    for (const y of [RAIL_Y0 - 5, RAIL_Y1 - 9]) {
-      g.fillStyle = lin(g, r.x - 4, y, r.x + r.w + 4, y + 14, STEEL);
-      rr(g, r.x - 4, y, r.x + r.w + 4, y + 14, 2.5);
-      g.fill();
-      bevel(g, () => rr(g, r.x - 4, y, r.x + r.w + 4, y + 14, 2.5), 1, 0.8, 0.4);
-      screw(g, r.x + r.w / 2, y + 7, 2.6);
-    }
-  }
-  // dimpled stainless wear strip along the right wall, where the ski rides in
-  const x0 = 688, x1 = 710, y0 = 424, y1 = 694;
-  shadow(g, s, () => rr(g, x0, y0, x1, y1, 2), 4, 2, 3, 0.45);
-  g.fillStyle = lin(g, x0, 0, x1, 0, [[0, '#8d949a'], [0.3, '#e4e7e9'], [0.55, '#bcc2c7'], [1, '#7b8288']]);
-  rr(g, x0, y0, x1, y1, 2);
+  g.strokeStyle = 'rgba(40,44,48,0.55)'; g.lineWidth = 1.4; circ(g, x, y, r - 1); g.stroke();
+  g.strokeStyle = 'rgba(30,34,38,0.4)'; g.lineWidth = 1; circ(g, x, y, r - 9); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.arc(x, y, r - 8, 3.3, 4.9); g.stroke();
+  // black hub insert, washer and nut
+  g.fillStyle = 'rgba(0,0,0,0.4)'; circ(g, x + 1.5, y + 2.5, 31); g.fill();
+  g.fillStyle = rad(g, x - 6, y - 8, 2, 32, [[0, '#3c3f42'], [0.7, '#1d1f21'], [1, '#121314']]);
+  circ(g, x, y, 30); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 1.2; circ(g, x, y, 22); g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1; circ(g, x, y, 23.2); g.stroke();
+  g.fillStyle = rad(g, x - 2, y - 3, 1, 14, [[0, '#eef0f1'], [1, '#80878c']]);
+  circ(g, x, y, 12.5); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 0.8; circ(g, x, y, 12.5); g.stroke();
+  g.fillStyle = lin(g, x - 8, y - 8, x + 8, y + 8, [[0, '#f1f3f4'], [0.5, '#a3a9ae'], [1, '#5f666b']]);
+  g.beginPath();
+  for (let i = 0; i < 6; i++) g.lineTo(x + Math.cos((i * TAU) / 6 + 0.3) * 8.4, y + Math.sin((i * TAU) / 6 + 0.3) * 8.4);
   g.fill();
-  for (let y = y0 + 6, row = 0; y < y1 - 3; y += 5.2, row++)
-    for (let x = x0 + 4 + (row % 2) * 2.6; x < x1 - 2; x += 5.2) {
-      g.fillStyle = 'rgba(40,46,52,0.42)';
-      circ(g, x + 0.5, y + 0.6, 1.35); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.75)';
-      circ(g, x - 0.3, y - 0.3, 1); g.fill();
-    }
-  bevel(g, () => rr(g, x0, y0, x1, y1, 2), 1, 0.8, 0.45);
-  for (const y of [y0 + 3.2, y1 - 3.2]) screw(g, (x0 + x1) / 2, y, 2.2, false);
+  g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 0.7; g.stroke();
+  g.fillStyle = rad(g, x - 1, y - 1, 0, 4, [[0, '#d8dbdd'], [1, '#6a7176']]);
+  circ(g, x, y, 3.6); g.fill();
+  // tension spring hooked to the back wall
+  const sx0 = x - 36, sy0 = y - 44, sx1 = HOUSE.x0 + RIM + 30, sy1 = HOUSE.y0 + RIM + 4;
+  g.save();
+  g.lineCap = 'round';
+  const n = 11, dx = (sx1 - sx0) / n, dy = (sy1 - sy0) / n, l = Math.hypot(dx, dy), nx = -dy / l, ny = dx / l;
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2.4;
+  g.beginPath(); g.moveTo(sx0 + 3, sy0 + 5); g.lineTo(sx1 + 3, sy1 + 5); g.stroke();
+  for (let i = 0; i < n; i++) {
+    const cx = sx0 + dx * (i + 0.5), cy = sy0 + dy * (i + 0.5);
+    g.strokeStyle = '#6d7378'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(cx + nx * 5 - dx * 0.3, cy + ny * 5 - dy * 0.3); g.lineTo(cx - nx * 5 + dx * 0.3, cy - ny * 5 + dy * 0.3); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 0.8;
+    g.beginPath(); g.moveTo(cx + nx * 4 - dx * 0.3, cy + ny * 4 - dy * 0.3); g.lineTo(cx - nx * 2 + dx * 0.1, cy - ny * 2 + dy * 0.1); g.stroke();
+  }
+  g.restore();
 }
 
 // ------------------------------------------------------------------ upper parts
-function paintUpper(g: Ctx, s: number, R: () => number, deep: boolean) {
-  if (deep) paintBelt(g, s);
-  // cast shadows
-  shadow(g, s, () => pRods(g), 5, 4, 7, 0.45);
-  for (const e of [0, 1]) bracketAt(g, e, () => shadow(g, s, () => rr(g, -20, -31, 20, 31, 4), 7, 4, 6, 0.5));
-  shadow(g, s, () => pCarr(g), 10, 5, 8, 0.55);
-  // rods
+/** A round rod from (ax, ay) to (bx, by), lit across its width. */
+function rod(g: Ctx, ax: number, ay: number, bx: number, by: number, r: number, stops = ROD_STOPS) {
+  const len = Math.hypot(bx - ax, by - ay);
   g.save();
-  g.translate(ROD.ax, ROD.ay);
-  g.rotate(ROD_ANGLE);
-  for (const sg of [-1, 1]) {
-    const y = sg * ROD.off;
-    g.fillStyle = lin(g, 0, y - ROD.r, 0, y + ROD.r, ROD_STOPS);
-    g.fillRect(0, y - ROD.r, ROD_LEN, ROD.r * 2);
-    // shaft collars
-    for (const t of sg < 0 ? [150, 362] : [236]) {
-      g.fillStyle = 'rgba(0,0,0,0.35)';
-      g.fillRect(t + 1, y - ROD.r - 2, 16, ROD.r * 2 + 6);
-      g.fillStyle = lin(g, 0, y - ROD.r - 4, 0, y + ROD.r + 4, [[0, '#4a4f54'], [0.2, '#c3c8cc'], [0.38, '#ffffff'], [0.6, '#b0b6bb'], [0.85, '#60666b'], [1, '#2c3035']]);
-      rr(g, t, y - ROD.r - 4, t + 15, y + ROD.r + 4, 1.5);
-      g.fill();
-      g.fillStyle = '#1c1f22';
-      circ(g, t + 7.5, y - 1.5, 2); g.fill();
-    }
-  }
-  g.restore();
-  for (const e of [0, 1])
-    bracketAt(g, e, () => {
-      g.fillStyle = lin(g, -20, -31, 20, 31, STEEL);
-      rr(g, -20, -31, 20, 31, 4);
-      g.fill();
-      g.save();
-      rr(g, -20, -31, 20, 31, 4);
-      g.clip();
-      brushed(g, R, -20, -31, 20, 31, true, 120, 0.25);
-      g.restore();
-      bevel(g, () => rr(g, -20, -31, 20, 31, 4), 1.6, 0.85, 0.45);
-      for (const y of [-ROD.off, ROD.off]) {
-        g.fillStyle = '#14161a'; circ(g, e ? -20 : 20, y, ROD.r + 0.5); g.fill();
-      }
-      screw(g, 0, -24, 3.6); screw(g, 0, 24, 3.6); screw(g, 0, 0, 3.6);
-    });
-
-  // carriage / clamp block
-  g.fillStyle = lin(g, CARR.x0, CARR.y0, CARR.x1, CARR.y1, [[0, '#e6e9eb'], [0.35, '#b9bfc4'], [0.6, '#d0d4d7'], [1, '#939aa0']]);
-  pCarr(g);
-  g.fill();
-  g.save();
-  pCarr(g);
-  g.clip();
-  brushed(g, R, CARR.x0, CARR.y0, CARR.x1, CARR.y1, false, 700, 0.24);
-  // milled step
-  g.fillStyle = 'rgba(0,0,0,0.10)';
-  g.fillRect(CARR.x0, CARR.y0 + 96, 140, 48);
-  g.fillStyle = 'rgba(255,255,255,0.7)';
-  g.fillRect(CARR.x0, CARR.y0 + 95.2, 140, 1);
-  g.fillStyle = 'rgba(0,0,0,0.3)';
-  g.fillRect(CARR.x0, CARR.y0 + 96.2, 140, 1.2);
-  g.restore();
-  bevel(g, () => pCarr(g), 2.2, 0.9, 0.45);
-  // slot the ski edge runs through
-  g.save();
-  g.globalCompositeOperation = 'destination-out';
-  pSlot(g);
+  g.translate(ax, ay);
+  g.rotate(Math.atan2(by - ay, bx - ax));
+  g.fillStyle = lin(g, 0, -r, 0, r, stops);
+  rr(g, 0, -r, len, r, r * 0.6);
   g.fill();
   g.restore();
-  g.save();
-  pSlot(g);
-  g.clip();
-  g.fillStyle = lin(g, 0, SLOT.y0, 0, SLOT.y0 + 9, [[0, 'rgba(0,0,0,0.75)'], [1, 'rgba(0,0,0,0)']]);
-  g.fillRect(SLOT.x0, SLOT.y0, 110, 9);
-  g.restore();
-  g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 1;
-  rr(g, SLOT.x0 - 0.8, SLOT.y0 - 0.2, SLOT.x1 + 0.8, SLOT.y1 + 1, 9.5);
-  g.stroke();
-  g.strokeStyle = 'rgba(0,0,0,0.5)';
-  pSlot(g);
-  g.stroke();
-  // edge-angle scale
-  g.fillStyle = '#22262a';
-  g.font = '600 6.5px "Barlow Condensed", sans-serif';
-  g.textAlign = 'center';
-  for (let i = 0; i <= 20; i++) {
-    const x = SLOT.x0 + 8 + i * 4.6, major = i % 5 === 0;
-    g.fillRect(x - 0.35, SLOT.y1 + 4, 0.7, major ? 6 : 3.4);
-    if (major) g.fillText(String(86 + i / 5), x, SLOT.y1 + 17.5);
-  }
-  for (const [x, y] of [[CARR.x0 + 11, CARR.y0 + 11], [CARR.x1 - 11, CARR.y0 + 11], [CARR.x0 + 11, CARR.y1 - 11], [CARR.x1 - 11, CARR.y1 - 11]]) screw(g, x, y, 4.6, true, R() * 3);
-  // clamp lever
-  const kx = CARR.x0 + 96, ky = CARR.y0 + 30;
-  g.fillStyle = 'rgba(0,0,0,0.4)'; circ(g, kx + 2, ky + 3, 13); g.fill();
-  g.save();
-  g.translate(kx, ky);
-  g.rotate(-0.5);
-  g.fillStyle = 'rgba(0,0,0,0.35)';
-  rr(g, -3, -3, 43, 7, 4); g.fill();
-  g.fillStyle = lin(g, 0, -5, 0, 5, [[0, '#f0f2f3'], [0.5, '#a9afb4'], [1, '#676d73']]);
-  rr(g, -4, -5, 40, 5, 4); g.fill();
-  g.fillStyle = lin(g, 0, -6, 0, 6, [[0, '#444'], [0.4, '#1b1b1c'], [1, '#000']]);
-  rr(g, 26, -6.5, 46, 6.5, 5); g.fill();
-  g.restore();
-  g.fillStyle = rad(g, kx - 3, ky - 3, 1, 13, [[0, '#fafbfb'], [0.6, '#a4aaaf'], [1, '#5f656b']]);
-  circ(g, kx, ky, 11); g.fill();
-  g.fillStyle = '#23262a';
+}
+const pRod = (g: Ctx, s: { ax: number; ay: number; bx: number; by: number; r: number }) => {
+  const len = Math.hypot(s.bx - s.ax, s.by - s.ay), ux = (s.bx - s.ax) / len, uy = (s.by - s.ay) / len;
   g.beginPath();
-  for (let i = 0; i < 6; i++) g.lineTo(kx + Math.cos((i * TAU) / 6) * 5, ky + Math.sin((i * TAU) / 6) * 5);
-  g.fill();
-  // rail bushings
-  for (const r of RAILS)
-    for (const y of [CARR.y0 - 4, CARR.y1 - 5]) {
-      g.fillStyle = lin(g, r.x - 5, 0, r.x + r.w + 5, 0, [[0, '#3f4449'], [0.3, '#d6dadd'], [0.5, '#f2f4f5'], [0.8, '#6c7277'], [1, '#2c3035']]);
-      rr(g, r.x - 5, y, r.x + r.w + 5, y + 9, 2);
-      g.fill();
-    }
+  g.moveTo(s.ax - uy * s.r, s.ay + ux * s.r);
+  g.lineTo(s.bx - uy * s.r, s.by + ux * s.r);
+  g.lineTo(s.bx + uy * s.r, s.by - ux * s.r);
+  g.lineTo(s.ax + uy * s.r, s.ay - ux * s.r);
+  g.closePath();
+};
 
-  // splash guard over the top of the disc
-  g.save();
-  g.translate(0, 0);
-  shadow(g, s, () => pGuard(g), 9, 4, 7, 0.55);
-  const gg = g.createConicGradient(0, DISC.x, DISC.y);
-  for (const [o, c] of [[0, '#c5cace'], [0.78, '#aeb4b9'], [0.84, '#f1f3f4'], [0.9, '#b9bfc3'], [0.96, '#dfe2e4'], [1, '#c5cace']] as [number, string][]) gg.addColorStop(o, c);
-  g.fillStyle = gg;
-  pGuard(g);
-  g.fill();
-  pGuard(g);
-  g.clip();
-  g.lineWidth = 0.5;
-  for (let i = 0; i < 260; i++) {
-    const r = GUARD.r0 + R() * (GUARD.r1 - GUARD.r0), a = GUARD.a0 + R() * (GUARD.a1 - GUARD.a0);
-    g.strokeStyle = R() < 0.5 ? `rgba(255,255,255,${R() * 0.3})` : `rgba(20,26,32,${R() * 0.25})`;
-    g.beginPath(); g.arc(DISC.x, DISC.y, r, a, a + 0.05 + R() * 0.3); g.stroke();
-  }
-  // rolled outer lip
-  g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 1.4;
-  g.beginPath(); g.arc(DISC.x, DISC.y, GUARD.r1 - 6, GUARD.a0, GUARD.a1); g.stroke();
-  g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 1.2;
-  g.beginPath(); g.arc(DISC.x, DISC.y, GUARD.r1 - 7.6, GUARD.a0, GUARD.a1); g.stroke();
-  g.restore();
-  bevel(g, () => pGuard(g), 1.6, 0.85, 0.45);
-  for (const a of [GUARD.a0 + 0.14, (GUARD.a0 + GUARD.a1) / 2, GUARD.a1 - 0.14]) screw(g, DISC.x + Math.cos(a) * (GUARD.r1 - 14), DISC.y + Math.sin(a) * (GUARD.r1 - 14), 3.4, true, R() * 3);
+/** Hammered stainless: the diamond-dimpled sheet of the table and the clamp upright. */
+function dimpled(g: Ctx, x0: number, y0: number, x1: number, y1: number, step = 7) {
+  g.fillStyle = lin(g, x0, y0, x1, y1, [[0, '#d8dcdf'], [0.3, '#b7bdc2'], [0.55, '#d2d6d9'], [1, '#9aa1a7']]);
+  g.fillRect(x0, y0, x1 - x0, y1 - y0);
+  for (let y = y0 + step * 0.5, row = 0; y < y1 + step; y += step * 0.62, row++)
+    for (let x = x0 + (row % 2 ? step / 2 : 0); x < x1 + step; x += step) {
+      g.fillStyle = 'rgba(40,48,56,0.24)';
+      g.beginPath(); g.ellipse(x + 0.6, y + 0.5, step * 0.38, step * 0.2, 0, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.42)';
+      g.beginPath(); g.ellipse(x - 0.5, y - 0.6, step * 0.3, step * 0.13, 0, 0, TAU); g.fill();
+    }
 }
 
-function paintBelt(g: Ctx, s: number) {
-  const a = PULLEY, b = DRIVE, dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-  const base = Math.atan2(dy, dx), off = Math.acos((a.r - 7 - b.r) / d);
-  const ra = a.r - 7;
-  const path = () => {
+const pPlate = (g: Ctx) => {
+  const { x0, y0, x1, y1 } = PLATE, r = HOUSE.r;
+  g.beginPath();
+  g.moveTo(x0, y0);
+  g.lineTo(x1, y0);
+  g.lineTo(x1, y1 - r);
+  g.arcTo(x1, y1, x1 - r, y1, r);
+  g.lineTo(x0 + r, y1);
+  g.arcTo(x0, y1, x0, y1 - r, r);
+  g.closePath();
+};
+
+function paintFrame(g: Ctx, s: number, R: () => number) {
+  // the C-frame bar, the web across to the right wall, and the shelf the pulley arm bolts to
+  for (const f of FRAME) shadow(g, s, () => rr(g, f.x0, f.y0, f.x1, f.y1, 3), 9, 5, 8, 0.5);
+  for (const f of FRAME) {
+    const p = () => rr(g, f.x0, f.y0, f.x1, f.y1, 3);
+    g.fillStyle = lin(g, f.x0, f.y0, f.x1, f.y1, [[0, '#a6f51c'], [0.5, '#93e400'], [1, '#7cc400']]);
+    p(); g.fill();
+    g.save(); p(); g.clip();
+    chips(g, R, Math.round(((f.x1 - f.x0) * (f.y1 - f.y0)) / 900), () => [f.x0 + R() * (f.x1 - f.x0), f.y0 + R() * (f.y1 - f.y0)], 2);
+    grain(g, s, 0.05);
+    g.restore();
+    bevel(g, p, 1.8, 0.6, 0.45);
+  }
+  // the web's front face, and the arch cut through it under the top flange
+  const w = FRAME[1];
+  g.fillStyle = lin(g, 0, w.y1, 0, w.y1 + 9, [[0, '#4c8400'], [1, '#3c6a00']]);
+  g.fillRect(w.x0, w.y1 - 1, w.x1 - w.x0, 9);
+  g.fillStyle = '#10180a';
+  g.beginPath();
+  g.moveTo(444, w.y1 + 8); g.lineTo(444, w.y1 + 4); g.quadraticCurveTo(505, w.y1 - 1, 566, w.y1 + 4); g.lineTo(566, w.y1 + 8);
+  g.fill();
+  // channel line down the bar
+  const b = FRAME[0];
+  g.strokeStyle = 'rgba(20,60,0,0.4)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(b.x0 + 8, b.y0 + 6); g.lineTo(b.x0 + 8, b.y1 - 6); g.moveTo(b.x1 - 8, b.y0 + 6); g.lineTo(b.x1 - 8, b.y1 - 6); g.stroke();
+  g.strokeStyle = 'rgba(220,255,140,0.3)';
+  g.beginPath(); g.moveTo(b.x0 + 9.2, b.y0 + 6); g.lineTo(b.x0 + 9.2, b.y1 - 6); g.stroke();
+  // nuts on the shelf
+  const sh = FRAME[2];
+  for (const [x, y] of [[sh.x0 + 62, sh.y0 + 14], [sh.x0 + 62, sh.y1 - 14], [sh.x1 - 20, sh.y0 + 14], [sh.x1 - 20, sh.y1 - 14]]) screw(g, x, y, 4.6, true, R() * 3);
+  for (const y of [b.y0 + 40, b.y1 - 30]) screw(g, (b.x0 + b.x1) / 2, y, 3.6, true, R() * 3);
+  // the air fitting: hex body in the bar, elbow turned toward the back
+  const ex = b.x0 - 2, ey = 300;
+  shadow(g, s, () => rr(g, ex - 30, ey - 8, ex, ey + 8, 3), 5, 3, 5, 0.5);
+  g.fillStyle = lin(g, 0, ey - 8, 0, ey + 8, [[0, '#7c7a6a'], [0.3, '#f2eed6'], [0.6, '#c9c29c'], [1, '#6f6a52']]);
+  g.fillRect(ex - 12, ey - 8, 12, 16);
+  rod(g, ex - 12, ey, ex - 28, ey, 5.5, [[0, '#5d5a48'], [0.3, '#ebe6c8'], [0.55, '#c4bc94'], [1, '#5a5644']]);
+  g.fillStyle = rad(g, ex - 30, ey - 2, 1, 8, [[0, '#f4f0da'], [1, '#8a8466']]);
+  circ(g, ex - 30, ey, 6.5); g.fill();
+  rod(g, ex - 30, ey, ex - 38, ey - 20, 4.5, [[0, '#5d5a48'], [0.3, '#ebe6c8'], [0.55, '#c4bc94'], [1, '#5a5644']]);
+  g.fillStyle = '#2b2d30'; circ(g, ex - 38, ey - 21, 3.5); g.fill();
+}
+
+function paintClamp(g: Ctx, s: number, R: () => number) {
+  const { x0, y0, x1, y1 } = CARR, ux = x1 - 30;
+  shadow(g, s, () => rr(g, x0, y0, x1, y1, 5), 10, 5, 8, 0.55);
+  // turned block
+  const blk = () => rr(g, x0, y0 + 8, ux, y1, 5);
+  g.fillStyle = lin(g, x0, y0, ux, y1, [[0, '#e6e9eb'], [0.35, '#b9bfc4'], [0.6, '#d0d4d7'], [1, '#939aa0']]);
+  blk(); g.fill();
+  g.save(); blk(); g.clip();
+  brushed(g, R, x0, y0, ux, y1, false, 500, 0.24);
+  // milled step: the jaw on the left stands proud
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.fillRect(x0 + 46, y0, ux - x0, y1 - y0);
+  g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillRect(x0 + 45, y0, 1, y1 - y0);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x0 + 46, y0, 1.4, y1 - y0);
+  g.restore();
+  bevel(g, blk, 2, 0.9, 0.45);
+  screw(g, x0 + 22, y0 + 30, 6, true, 0.3);
+  screw(g, x0 + 22, y1 - 22, 6, true, 1.1);
+  // bore with its black seal, the chrome shaft showing through
+  const bx = SHAFT_X, by = y0 + 62;
+  g.fillStyle = 'rgba(0,0,0,0.4)'; circ(g, bx + 1, by + 2, 22); g.fill();
+  g.fillStyle = rad(g, bx - 5, by - 6, 2, 22, [[0, '#2c2e31'], [1, '#0b0c0d']]);
+  circ(g, bx, by, 20); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 1.4; g.beginPath(); g.arc(bx, by, 17, 3.4, 5.2); g.stroke();
+  g.fillStyle = '#060707'; circ(g, bx, by, 13); g.fill();
+  g.save(); circ(g, bx, by, 12.4); g.clip();
+  g.fillStyle = lin(g, bx - 7, 0, bx + 7, 0, ROD_STOPS);
+  g.fillRect(bx - 7, by - 14, 14, 28);
+  g.fillStyle = lin(g, 0, by - 13, 0, by + 13, [[0, 'rgba(0,0,0,0.7)'], [0.4, 'rgba(0,0,0,0)'], [0.6, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.6)']]);
+  g.fillRect(bx - 13, by - 13, 26, 26);
+  g.restore();
+  // dimpled upright the block hangs from
+  const up = () => rr(g, ux, y0 - 16, x1, y1 + 1, 3);
+  g.save(); up(); g.clip(); dimpled(g, ux, y0 - 16, x1, y1 + 1, 6); g.restore();
+  bevel(g, up, 1.4, 0.85, 0.45);
+  for (const y of [y0 - 4, y1 - 12]) screw(g, ux + 15, y, 3, false, R() * 3);
+}
+
+/** The table across the front, cut round the wheel, which stands over it. */
+function paintTable(g: Ctx, s: number, R: () => number) {
+  shadow(g, s, () => pPlate(g), 8, 0, -3, 0.45);
+  g.save(); pPlate(g); g.clip();
+  dimpled(g, PLATE.x0, PLATE.y0, PLATE.x1, PLATE.y1, 7);
+  grain(g, s, 0.05);
+  // rolled front edge
+  g.fillStyle = lin(g, 0, PLATE.y1 - 10, 0, PLATE.y1, [[0, 'rgba(255,255,255,0)'], [0.5, 'rgba(255,255,255,0.35)'], [1, 'rgba(0,0,0,0.45)']]);
+  g.fillRect(PLATE.x0, PLATE.y1 - 10, PLATE.x1 - PLATE.x0, 10);
+  // the wheel's shadow on the sheet
+  g.fillStyle = rad(g, DISC.x + 4, DISC.y + 6, DISC.r - 4, DISC.r + 16, [[0, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]);
+  g.fillRect(DISC.x - DISC.r - 20, PLATE.y0, DISC.r * 2 + 40, PLATE.y1 - PLATE.y0);
+  g.restore();
+  bevel(g, () => pPlate(g), 1.6, 0.9, 0.5);
+  g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(PLATE.x0 + 2, PLATE.y0 - 1, PLATE.x1 - PLATE.x0 - 4, 1.4);
+  for (const x of [PLATE.x0 + 16, PLATE.x1 - 16]) screw(g, x, PLATE.y0 + 30, 3.2, false, R() * 3);
+  // belt guides either side of where the belt crosses the table
+  for (const sgn of [-1, 1]) {
+    const gx = DISC.x + sgn * (Math.sqrt(DISC.r * DISC.r - (PLATE.y0 + 8 - DISC.y) ** 2) + 10), gy = PLATE.y0 + 4;
+    g.save(); g.translate(gx, gy);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; rr(g, -9, -1, 11, 17, 2); g.fill();
+    g.fillStyle = lin(g, -10, 0, 10, 0, STEEL); rr(g, -10, -3, 10, 15, 2); g.fill();
+    bevel(g, () => rr(g, -10, -3, 10, 15, 2), 1, 0.8, 0.45);
+    g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(-10, -3, 20, 3);
+    screw(g, 0, 8, 2.6, true, 0.5);
+    g.restore();
+  }
+}
+
+/** The ski guide wedge bolted to the right end of the table. */
+function paintWedge(g: Ctx, s: number) {
+  const p = () => { g.beginPath(); g.moveTo(HOUSE.x1 - 4, 798); g.lineTo(HOUSE.x1 + 32, 812); g.lineTo(HOUSE.x1 + 14, 888); g.lineTo(HOUSE.x1 - 4, 872); g.closePath(); };
+  shadow(g, s, p, 7, 4, 7, 0.55);
+  g.fillStyle = lin(g, HOUSE.x1, 800, HOUSE.x1 + 30, 880, [[0, '#3a3c3f'], [0.4, '#1c1d1f'], [1, '#0d0e0f']]);
+  p(); g.fill();
+  bevel(g, p, 1.3, 0.25, 0.5);
+  screw(g, HOUSE.x1 + 6, 820, 2.6, true, 0.2);
+  screw(g, HOUSE.x1 + 4, 858, 2.6, true, 1);
+}
+
+/** Out front: the shaft through the table to the crank bar, the support roller and the grab handle. */
+function paintCrank(g: Ctx, s: number, R: () => number) {
+  const bx0 = SHAFT_X - 20, bx1 = 552, by0 = 982, by1 = 1008, rx = 505;
+  const shapes = () => {
     g.beginPath();
-    g.arc(a.x, a.y, ra, base + off, base - off + TAU);
-    g.arc(b.x, b.y, b.r, base - off, base + off);
+    g.rect(SHAFT_X - 7, PLATE.y1 - 4, 14, by0 - PLATE.y1 + 4);
+    g.roundRect(rx - 30, PLATE.y1 + 2, 60, by0 - PLATE.y1, 10);
+    g.roundRect(bx0, by0, bx1 - bx0, by1 - by0, 6);
+    g.roundRect(rx - 19, by1, 38, 34, 4);
+  };
+  shadow(g, s, shapes, 9, 6, 11, 0.55);
+  // grab handle: black rubber U under the bar
+  g.save();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const hp = () => { g.beginPath(); g.moveTo(268, by1 - 6); g.bezierCurveTo(268, 1060, 446, 1060, 446, by1 - 6); };
+  g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 7 * s; g.shadowOffsetX = 4 * s; g.shadowOffsetY = 8 * s;
+  g.strokeStyle = '#141516'; g.lineWidth = 13; hp(); g.stroke();
+  g.restore();
+  g.save();
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 2.6;
+  g.beginPath(); g.moveTo(264, by1); g.bezierCurveTo(264, 1056, 442, 1054, 442, by1); g.stroke();
+  g.restore();
+  // shaft
+  rod(g, SHAFT_X, PLATE.y1 - 6, SHAFT_X, by0 + 6, 7);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(SHAFT_X - 7, PLATE.y1 - 6, 14, 4);
+  // support roller: a dark rubber cylinder along the line of the ski
+  const rp = () => rr(g, rx - 30, PLATE.y1 + 2, rx + 30, by0 + 2, 9);
+  g.fillStyle = lin(g, rx - 30, 0, rx + 30, 0, [[0, '#1a1b1d'], [0.2, '#55595d'], [0.38, '#6b7075'], [0.62, '#3e4246'], [1, '#141517']]);
+  rp(); g.fill();
+  g.save(); rp(); g.clip();
+  for (let i = 0; i < 120; i++) { g.fillStyle = `rgba(200,200,195,${R() * 0.12})`; g.fillRect(rx - 28 + R() * 56, PLATE.y1 + R() * 120, 0.8, 2 + R() * 6); }
+  g.fillStyle = lin(g, 0, PLATE.y1 + 2, 0, PLATE.y1 + 16, [[0, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]);
+  g.fillRect(rx - 30, PLATE.y1 + 2, 60, 14);
+  g.restore();
+  // crank bar
+  const bar = () => rr(g, bx0, by0, bx1, by1, 6);
+  g.fillStyle = lin(g, 0, by0, 0, by1, [[0, '#f2f4f5'], [0.3, '#c9ced2'], [0.7, '#a3a9ae'], [1, '#6f767b']]);
+  bar(); g.fill();
+  g.save(); bar(); g.clip(); brushed(g, R, bx0, by0, bx1, by1, false, 260, 0.28); g.restore();
+  bevel(g, bar, 1.6, 0.9, 0.45);
+  screw(g, SHAFT_X, (by0 + by1) / 2, 6, true, 0.2);
+  screw(g, rx, (by0 + by1) / 2, 6, true, 0.9);
+  // turned end of the roller axle
+  const cap = () => rr(g, rx - 19, by1, rx + 19, by1 + 34, 4);
+  g.fillStyle = lin(g, rx - 19, 0, rx + 19, 0, [[0, '#6e624a'], [0.25, '#e8dcbc'], [0.5, '#c8b890'], [1, '#625640']]);
+  cap(); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.25)';
+  for (const y of [by1 + 10, by1 + 22]) g.fillRect(rx - 19, y, 38, 1);
+}
+
+function paintUpper(g: Ctx, s: number, R: () => number) {
+  paintKnobs(g, s);
+  paintCrank(g, s, R);
+  paintWedge(g, s);
+  paintTable(g, s, R);
+  paintFrame(g, s, R);
+  // rods: shaft spring behind the clamp, the tension lever
+  for (const r of RODS) shadow(g, s, () => pRod(g, r), 5, 4, 7, 0.45);
+  const sp = RODS[0];
+  rod(g, sp.ax, sp.ay, sp.bx, sp.by + 4, 4.2);
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 0.6;
+  for (let y = sp.ay + 3; y < sp.by; y += 2.2) { g.beginPath(); g.moveTo(sp.ax - 4, y); g.lineTo(sp.ax + 4, y + 1); g.stroke(); }
+  g.lineCap = 'round';
+  for (let y = sp.ay + 26; y < sp.by - 2; y += 5.4) {
+    g.strokeStyle = '#2b2f33'; g.lineWidth = 2.6;
+    g.beginPath(); g.moveTo(sp.ax - 8, y + 1.6); g.lineTo(sp.ax + 8, y - 1.6); g.stroke();
+    g.strokeStyle = '#c3c8cc'; g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(sp.ax - 7.4, y + 1.1); g.lineTo(sp.ax + 7.4, y - 1.9); g.stroke();
+  }
+  g.fillStyle = lin(g, sp.ax - 11, 0, sp.ax + 11, 0, STEEL);
+  rr(g, sp.ax - 11, sp.ay + 20, sp.ax + 11, sp.ay + 25, 1.5); g.fill();
+  const lv = RODS[1];
+  rod(g, lv.ax, lv.ay, lv.bx, lv.by, lv.r);
+  g.fillStyle = 'rgba(0,0,0,0.25)';
+  g.save(); g.translate(lv.bx, lv.by); g.rotate(Math.atan2(lv.by - lv.ay, lv.bx - lv.ax));
+  for (let k = -14; k < -2; k += 2.4) g.fillRect(k, -lv.r, 1, lv.r * 2);
+  g.restore();
+  // black stop the shaft spring seats against
+  const st = () => rr(g, STOP.x0, STOP.y0, STOP.x1, STOP.y1, 6);
+  shadow(g, s, st, 7, 4, 6, 0.5);
+  g.fillStyle = lin(g, 0, STOP.y0, 0, STOP.y1, [[0, '#3b3d40'], [0.35, '#1d1e20'], [1, '#0b0c0d']]);
+  st(); g.fill();
+  bevel(g, st, 1.2, 0.22, 0.5);
+  g.fillStyle = lin(g, 0, STOP.y0 - 4, 0, STOP.y1 + 4, [[0, '#454749'], [1, '#121314']]);
+  rr(g, SHAFT_X - 18, STOP.y0 - 4, SHAFT_X + 18, STOP.y1 + 4, 7); g.fill();
+  bevel(g, () => rr(g, SHAFT_X - 18, STOP.y0 - 4, SHAFT_X + 18, STOP.y1 + 4, 7), 1, 0.25, 0.5);
+  for (const x of [STOP.x0 + 30, STOP.x0 + 80]) screw(g, x, (STOP.y0 + STOP.y1) / 2, 3.4, true, R() * 3);
+  paintClamp(g, s, R);
+  // the wheel stands over the table and the web: nothing drawn here may cover it
+  g.save();
+  g.globalCompositeOperation = 'destination-out';
+  circ(g, DISC.x, DISC.y, DISC.r + 0.5); g.fill();
+  g.restore();
+}
+
+/**
+ * The abrasive belt, drawn every frame so its print runs with the wheel when it is jogged.
+ * `turn` is the wheel's angle in radians.
+ */
+export function paintBelt(g: Ctx, turn: number) {
+  const s = turn * BELT.r1;
+  const runs = [0, 1].map((i) => {
+    const p = beltRun(i, 0), q = beltRun(i, 1), l = Math.hypot(q.x - p.x, q.y - p.y);
+    return { p, q, l, ux: (q.x - p.x) / l, uy: (q.y - p.y) / l, wp: i ? 9 : 15, wq: 5 };
+  });
+  const band = (r: (typeof runs)[0], ox = 0, oy = 0) => {
+    const nx = -r.uy, ny = r.ux;
+    g.beginPath();
+    g.moveTo(r.p.x + nx * r.wp * 0.5 + ox, r.p.y + ny * r.wp * 0.5 + oy);
+    g.lineTo(r.q.x + nx * r.wq * 0.5 + ox, r.q.y + ny * r.wq * 0.5 + oy);
+    g.lineTo(r.q.x - nx * r.wq * 0.5 + ox, r.q.y - ny * r.wq * 0.5 + oy);
+    g.lineTo(r.p.x - nx * r.wp * 0.5 + ox, r.p.y - ny * r.wp * 0.5 + oy);
     g.closePath();
   };
+  const wrapW = (o = 0) => { g.beginPath(); g.arc(DISC.x, DISC.y, BELT.r1 + o, BELT.a0, BELT.a1); };
+  const wrapP = (o = 0) => { g.beginPath(); g.arc(PULLEY.x, PULLEY.y, BELT.r2 + o, BELT.a1, BELT.a0 + TAU); };
+  // abrasive grit: fine broken threads of light and dark running with the belt
+  const GRIT = [[1.1, 2.6, 0.7, 3.4, 1.6, 2.2], [0.8, 3.1, 1.4, 1.9, 0.6, 4.2], [1.5, 2.2, 0.9, 3.6]];
+  const grit = (path: (o: number) => void, w: number, off: number) => {
+    g.lineWidth = 0.9;
+    for (let k = 0, n = Math.max(2, Math.round(w / 1.8)); k < n; k++) {
+      const o = (k / (n - 1) - 0.5) * (w - 2);
+      g.setLineDash(GRIT[k % 3]);
+      g.lineDashOffset = off + k * 1.7;
+      g.strokeStyle = k % 2 ? 'rgba(190,215,255,0.5)' : 'rgba(8,26,72,0.45)';
+      path(o); g.stroke();
+      g.lineDashOffset = off * 1.3 + k * 2.9 + 1;
+      g.strokeStyle = k % 2 ? 'rgba(8,26,72,0.4)' : 'rgba(200,222,255,0.38)';
+      path(o); g.stroke();
+    }
+    g.setLineDash([]);
+  };
   g.save();
-  g.shadowColor = 'rgba(0,0,0,0.45)';
-  g.shadowBlur = 6 * s;
-  g.shadowOffsetX = 3 * s;
-  g.shadowOffsetY = 5 * s;
-  g.strokeStyle = '#1b1c1e';
-  g.lineWidth = 12;
-  g.lineJoin = 'round';
-  path();
-  g.stroke();
+  // the runs stand well above the pan: their shadows fall a way off
+  g.fillStyle = 'rgba(0,20,0,0.16)';
+  for (const r of runs) { band(r, 6, 10); g.fill(); band(r, 4, 7); g.fill(); }
+  g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 3;
+  g.beginPath(); g.arc(DISC.x + 1.5, DISC.y + 2.5, DISC.r + 1, BELT.a0, BELT.a1); g.stroke();
+  // wrap round the tyre and the pulley
+  g.lineCap = 'butt';
+  g.strokeStyle = '#1c4596'; g.lineWidth = BELT.w; wrapW(); g.stroke();
+  g.strokeStyle = '#2f68cc'; g.lineWidth = BELT.w - 2.6; wrapW(); g.stroke();
+  grit(wrapW, BELT.w - 1, -s);
+  // round the pulley the belt twists from the front run's width to the back run's
+  {
+    const a0 = BELT.a1, a1 = BELT.a0 + TAU, w0 = runs[1].wp, w1 = runs[0].wp, n = 40;
+    const at = (k: number, side: number) => {
+      const f = k / n, a = a0 + (a1 - a0) * f, w = w0 + (w1 - w0) * f * f * (3 - 2 * f);
+      const r = BELT.r2 + side * w * 0.5;
+      return [PULLEY.x + Math.cos(a) * r, PULLEY.y + Math.sin(a) * r];
+    };
+    g.beginPath();
+    for (let k = 0; k <= n; k++) g.lineTo(...(at(k, 1) as [number, number]));
+    for (let k = n; k >= 0; k--) g.lineTo(...(at(k, -1) as [number, number]));
+    g.closePath();
+    g.fillStyle = '#2f68cc'; g.fill();
+    g.save(); g.clip();
+    grit(wrapP, (w0 + w1) / 2, -s);
+    g.restore();
+    g.strokeStyle = '#1c4596'; g.lineWidth = 1.3;
+    for (const side of [1, -1]) { g.beginPath(); for (let k = 0; k <= n; k++) g.lineTo(...(at(k, side) as [number, number])); g.stroke(); }
+  }
+  g.strokeStyle = 'rgba(220,235,255,0.55)'; g.lineWidth = 0.9;
+  g.beginPath(); g.arc(DISC.x, DISC.y, BELT.r1 + BELT.w / 2 - 0.6, BELT.a0, BELT.a1); g.stroke();
+  // the straight runs: twisted, so the face shows where they leave the pulley and the edge where they meet the wheel
+  for (const [i, r] of runs.entries()) {
+    const nx = -r.uy, ny = r.ux;
+    g.fillStyle = lin(g, r.p.x, r.p.y, r.q.x, r.q.y, [[0, '#3a74d8'], [0.55, '#2c62c6'], [1, '#1d4aa0']]);
+    band(r); g.fill();
+    g.save(); band(r); g.clip();
+    grit((o) => {
+      const f = o / (r.wp - 1);
+      g.beginPath(); g.moveTo(r.p.x + nx * f * r.wp, r.p.y + ny * f * r.wp); g.lineTo(r.q.x + nx * f * r.wq, r.q.y + ny * f * r.wq);
+    }, r.wp, i ? s : -s);
+    // edge light along the twist
+    g.strokeStyle = 'rgba(210,228,255,0.6)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(r.p.x + nx * (r.wp * 0.5 - 0.8), r.p.y + ny * (r.wp * 0.5 - 0.8)); g.lineTo(r.q.x + nx * (r.wq * 0.5 - 0.6), r.q.y + ny * (r.wq * 0.5 - 0.6)); g.stroke();
+    if (i === 0) {
+      // printed backing: grit and maker, running with the belt
+      g.translate(r.p.x, r.p.y);
+      g.rotate(Math.atan2(r.uy, r.ux));
+      g.fillStyle = 'rgba(235,242,255,0.85)';
+      g.font = '700 7px "Barlow Condensed", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const off = ((s % 120) + 120) % 120;
+      for (let d = off - 120; d < r.l * 0.62; d += 120) {
+        if (d < 14) continue;
+        g.globalAlpha = Math.max(0, 1 - d / (r.l * 0.62));
+        g.fillText('P100', d, 0.5);
+        g.fillText('ZR', d + 34, 0.5);
+      }
+      g.globalAlpha = 1;
+    }
+    g.restore();
+    g.strokeStyle = 'rgba(8,24,70,0.7)'; g.lineWidth = 0.8;
+    for (const sd of [1, -1]) { g.beginPath(); g.moveTo(r.p.x + nx * sd * r.wp * 0.5, r.p.y + ny * sd * r.wp * 0.5); g.lineTo(r.q.x + nx * sd * r.wq * 0.5, r.q.y + ny * sd * r.wq * 0.5); g.stroke(); }
+  }
   g.restore();
-  g.strokeStyle = '#2c2d30'; g.lineWidth = 9; path(); g.stroke();
-  g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 1.2; path(); g.stroke();
-  g.setLineDash([2, 5]);
-  g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 9; path(); g.stroke();
-  g.setLineDash([]);
-  // drive pulley
-  g.fillStyle = '#4a4e52'; circ(g, b.x, b.y, b.r - 5); g.fill();
-  g.fillStyle = rad(g, b.x - 2, b.y - 3, 1, 12, [[0, '#f0f2f3'], [1, '#70777c']]);
-  circ(g, b.x, b.y, 9); g.fill();
-  g.fillStyle = '#1c1f22'; circ(g, b.x, b.y, 3); g.fill();
 }
 
 // -------------------------------------------------------------------------- disc
 function paintDiscBack(g: Ctx, s: number) {
+  // what the holes look down on: the pan floor in the wheel's own shadow
   shadow(g, s, () => circ(g, DISC.x, DISC.y, DISC.r), 12, 5, 8, 0.6);
-  g.fillStyle = rad(g, DISC.x - 30, DISC.y - 40, 10, DISC.r, [[0, '#2a78e4'], [0.6, '#1a5cc4'], [1, '#123f8e']]);
+  g.fillStyle = rad(g, DISC.x + 6, DISC.y + 8, DISC.r * 0.2, DISC.r, [[0, 'rgba(6,14,4,0.62)'], [0.75, 'rgba(6,14,4,0.5)'], [1, 'rgba(6,14,4,0.3)']]);
   circ(g, DISC.x, DISC.y, DISC.r - 1);
   g.fill();
-  g.strokeStyle = 'rgba(8,24,60,0.6)';
-  g.lineWidth = 1.2;
-  for (let i = 0; i < 8; i++) { const a = (i * TAU) / 8 + 0.2; circ(g, DISC.x + Math.cos(a) * 72, DISC.y + Math.sin(a) * 72, 4); g.stroke(); }
 }
 
 function paintDisc(s: number, R: () => number) {
@@ -1150,8 +1341,23 @@ function paintDisc(s: number, R: () => number) {
     g.beginPath(); g.arc(0, 0, r, a, a + 0.1 + R() * 1.2); g.stroke();
   }
   // grinding wear band
-  g.strokeStyle = 'rgba(70,76,82,0.20)'; g.lineWidth = 16; circ(g, 0, 0, 114); g.stroke();
-  g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 3; circ(g, 0, 0, 104); g.stroke();
+  g.strokeStyle = 'rgba(70,76,82,0.20)'; g.lineWidth = 16; circ(g, 0, 0, DISC.r * 0.77); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 3; circ(g, 0, 0, DISC.r * 0.7); g.stroke();
+  // stamped size, and the balance hole drilled near the tyre
+  g.save();
+  g.rotate(-0.62);
+  g.fillStyle = 'rgba(40,40,36,0.5)';
+  g.font = '600 11px "Barlow Condensed", sans-serif';
+  g.textAlign = 'center';
+  g.fillText('GL 80', 0, -DISC.r * 0.64);
+  g.fillStyle = 'rgba(255,255,255,0.25)';
+  g.fillText('GL 80', 0.6, -DISC.r * 0.64 + 0.8);
+  g.restore();
+  {
+    const a = 2.25, hx = Math.cos(a) * DISC.r * 0.84, hy = Math.sin(a) * DISC.r * 0.84;
+    g.fillStyle = '#0d0e0f'; circ(g, hx, hy, 5); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 0.8; g.beginPath(); g.arc(hx, hy, 5.6, 0.2, 2); g.stroke();
+  }
   g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2; circ(g, 0, 0, DISC.rimIn); g.stroke();
   g.restore();
   // tarnish: warm bloom toward the hub, a darker band where the stone rides
@@ -1168,9 +1374,11 @@ function paintDisc(s: number, R: () => number) {
   // rotation arrow: a white label stuck near the rim
   g.save();
   {
-    const am = 2.3, r = 110;
+    // at nine o'clock, the arrow pointing the way the wheel runs: down the near side, toward the table
+    const am = Math.PI, r = DISC.r * 0.8;
     g.translate(Math.cos(am) * r, Math.sin(am) * r);
-    g.rotate(am + Math.PI / 2);
+    g.rotate(am - Math.PI / 2);
+    g.scale(1, -1);
     g.fillStyle = 'rgba(0,0,0,0.3)';
     g.beginPath(); g.roundRect(-25, -12, 52, 27, 2.5); g.fill();
     g.fillStyle = lin(g, -26, -14, 26, 14, [[0, '#f4f3ee'], [0.6, '#e4e3dc'], [1, '#cfcec6']]);
@@ -1451,13 +1659,11 @@ function paintWet(s: number, R: () => number, deep: boolean) {
     beads(g, R, n, at, 0.7, big, 1);
     g.restore();
   };
-  steel(() => pMotor(g), 700, () => [MOTOR.x0 + R() * 212, MOTOR.y0 + R() * 196]);
   steel(() => circ(g, DISC.x, DISC.y, DISC.r), 1100, () => { const a = R() * TAU, r = Math.sqrt(R()) * DISC.r; return [DISC.x + Math.cos(a) * r, DISC.y + Math.sin(a) * r]; });
-  steel(() => pGuard(g), 220, () => { const a = GUARD.a0 + R() * (GUARD.a1 - GUARD.a0), r = GUARD.r0 + R() * 63; return [DISC.x + Math.cos(a) * r, DISC.y + Math.sin(a) * r]; });
   steel(() => circ(g, PULLEY.x, PULLEY.y, PULLEY.r), 420, () => { const a = R() * TAU, r = Math.sqrt(R()) * PULLEY.r; return [PULLEY.x + Math.cos(a) * r, PULLEY.y + Math.sin(a) * r]; });
-  steel(() => pCarr(g), 420, () => [CARR.x0 + R() * 140, CARR.y0 + R() * 144]);
-  steel(() => pRods(g), 260, () => { const t = R() * ROD_LEN, o = (R() < 0.5 ? -1 : 1) * ROD.off + (R() - 0.5) * 8; return [ROD.ax + ROD_U.x * t + ROD_N.x * o, ROD.ay + ROD_U.y * t + ROD_N.y * o]; }, 2);
-  for (const r of RAILS) steel(() => { g.beginPath(); g.rect(r.x, RAIL_Y0, r.w, RAIL_Y1 - RAIL_Y0); }, 90, () => [r.x + R() * r.w, RAIL_Y0 + R() * 278], 2);
+  steel(() => pCarr(g), 420, () => [CARR.x0 + R() * (CARR.x1 - CARR.x0), CARR.y0 + R() * (CARR.y1 - CARR.y0)]);
+  steel(() => pPlate(g), 900, () => [PLATE.x0 + R() * (PLATE.x1 - PLATE.x0), PLATE.y0 + R() * (PLATE.y1 - PLATE.y0)]);
+  for (const r of RODS) steel(() => pRod(g, r), 70, () => { const t = R(); return [r.ax + (r.bx - r.ax) * t + (R() - 0.5) * r.r * 2, r.ay + (r.by - r.ay) * t + (R() - 0.5) * r.r * 2]; }, 2);
   steel(() => rr(g, FDRAIN.x - FDRAIN.s, FDRAIN.y - FDRAIN.s, FDRAIN.x + FDRAIN.s, FDRAIN.y + FDRAIN.s, 5), 160, () => [FDRAIN.x + (R() - 0.5) * 96, FDRAIN.y + (R() - 0.5) * 96]);
   void deep;
   return c;
@@ -1486,14 +1692,15 @@ export function paintArt(scale: number, deep: boolean): Art {
   paintFloorDrain(g, scale, R);
   paintMat(g, scale, R);
   paintHose(g, scale, hose);
+  paintAirLines(g, scale);
   paintHousing(g, scale, R, deep);
+  paintCables(g, scale);
   paintDiscBack(g, scale);
   paintMotor(g, scale, R);
   paintPulley(g, scale, R);
-  paintRails(g, scale);
   const [upper, ug] = mk(UPPER.w, UPPER.h, scale);
   ug.translate(-UPPER.x, -UPPER.y);
-  paintUpper(ug, scale, R, deep);
+  paintUpper(ug, scale, R);
   return {
     scale, base, upper, hose,
     wet: paintWet(scale, rng(77), deep),

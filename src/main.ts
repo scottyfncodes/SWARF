@@ -143,7 +143,7 @@ const statusEl = $('status'), pctEl = $('pct'), introEl = $('intro'), toastEl = 
 let introTimer = 0, toastTimer = 0;
 const last = { clock: '', gal: '', pct: '', moist: -1, status: '', zones: '' };
 const zoneBar = $('zoneBar'), lampBtn = $<HTMLButtonElement>('lamp'), lampRing = $('lampRing'), chalEl = $('chal');
-const ZONE_SHORT = ['', 'DISC', 'CARR', 'RODS', 'PULL', 'FLOOR', 'HIDDEN'];
+const ZONE_SHORT = ['', 'WHEEL', 'TABLE', 'RODS', 'PULL', 'FLOOR', 'HIDDEN'];
 
 function setPattern(p: number, click = true, dir = 1) {
   pattern = ((p % 4) + 4) % 4;
@@ -468,7 +468,7 @@ const twistAngle = () => {
   const [a, b] = [...pointers.values()];
   return Math.atan2(b.y - a.y, b.x - a.x);
 };
-/** Two fingers on the machine: spread to zoom, or twist to jog the disc, whichever they start doing. */
+/** Two fingers on the machine: spread to zoom, or twist to jog the wheel, whichever they start doing. */
 const two = { kind: '' as '' | 'pinch' | 'twist', d0: 1, z0: 1, px: 0, py: 0 };
 const pair = () => {
   const [a, b] = [...pointers.values()];

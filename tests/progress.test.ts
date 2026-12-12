@@ -7,7 +7,7 @@ import { BACK_PAY, currentShift, freshSave, loadSave, storeSave } from '../src/s
 import { MAX, MEDALS, PARTS, cleanIndex, scoreShift, starsFor, targets, tierFor } from '../src/score';
 import { Report, SHIFTS, gradeOf } from '../src/shifts';
 import { JET, FLAT, SHOWER, STOCK, Sim, SprayInput } from '../src/sim';
-import { FC, FW, OUTLET } from '../src/geom';
+import { FC, FW, MOTOR, OUTLET, POCKETS } from '../src/geom';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -239,10 +239,10 @@ describe('upgrades', () => {
   });
 
   it('the pressure head and degreaser strip more paste in the same time', () => {
-    const sp: SprayInput = { on: true, tx: 128, ty: 786, nx: 300, ny: 1110, hn: 300, pattern: JET };
+    const sp: SprayInput = { on: true, tx: POCKETS[0].x, ty: POCKETS[0].y, nx: 230, ny: 800, hn: 300, pattern: JET };
     const stock = new Sim(SHIFTS[2]), head = new Sim(SHIFTS[2], kitAt('head', 3)), dose = new Sim(SHIFTS[2], kitAt('doser', 3));
     run(stock, 0.5, sp); run(head, 0.5, sp); run(dose, 0.5, sp);
-    const p = (s: Sim) => pasteAt(s, 128, 786) + pasteAt(s, 132, 790) + pasteAt(s, 124, 782);
+    const p = (s: Sim) => pasteAt(s, POCKETS[0].x, POCKETS[0].y) + pasteAt(s, POCKETS[0].x + 4, POCKETS[0].y + 4) + pasteAt(s, POCKETS[0].x - 4, POCKETS[0].y - 4);
     expect(p(head)).toBeLessThan(p(stock));
     expect(p(dose)).toBeLessThan(p(stock));
   });
@@ -262,7 +262,7 @@ describe('upgrades', () => {
 
   it('the sim records the peak motor moisture and every clog for the safety score', () => {
     const s = new Sim(SHIFTS[0]);
-    run(s, 0.8, { on: true, tx: 210, ty: 300, nx: 360, ny: 630, hn: 300, pattern: SHOWER });
+    run(s, 0.8, { on: true, tx: (MOTOR.x0 + MOTOR.x1) / 2, ty: (MOTOR.y0 + MOTOR.y1) / 2, nx: 420, ny: 620, hn: 300, pattern: SHOWER });
     expect(s.peakMoisture).toBeGreaterThan(0.05);
     run(s, 5, off);
     expect(s.peakMoisture).toBeGreaterThan(s.moisture);

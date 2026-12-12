@@ -1,4 +1,14 @@
-/** World geometry of the machine. Everything is in world px: 820 x 1180, top-down. */
+/**
+ * World geometry of the machine. Everything is in world px: 820 x 1180, top-down,
+ * the operator at the bottom and the lid hinged at the back (top).
+ *
+ * Laid out from photos of the real belt edge grinder with its lid open: the big
+ * contact wheel front right with the blue abrasive belt wrapped round its front,
+ * the belt running back to a ribbed tension pulley on a lever at the back left,
+ * the clamp block and its chrome shaft front left, the green C-frame and the
+ * motor box at the back right, a dimpled stainless table across the front and
+ * the adjuster knobs on the left wall.
+ */
 import { clamp, fbm, vnoise } from './util';
 
 export const W = 820, H = 1180;
@@ -7,43 +17,79 @@ export const FC = 2, FW = W / FC, FH = H / FC; // grime grid
 
 export const HOUSE = { x0: 50, y0: 150, x1: 730, y1: 862, r: 26 };
 export const RIM = 14, WALL = 34;
-export const FLOOR = { x0: 98, y0: 198, x1: 682, y1: 814, r: 14 };
-export const BAY = { x0: 56, y0: 428, x1: 98, y1: 814 }; // exposed when the side panel is off
-export const MOTOR = { x0: 104, y0: 204, x1: 316, y1: 400, r: 8 };
-export const DISC = { x: 520, y: 366, r: 148, rimIn: 134, holeDist: 72, holeR: 21, hubR: 30 };
-export const GUARD = { a0: (-82 * Math.PI) / 180, a1: (-6 * Math.PI) / 180, r0: 100, r1: 163 };
-export const PULLEY = { x: 205, y: 690, r: 84 };
-export const DRIVE = { x: 77, y: 486, r: 20 }; // small motor pulley, deep clean only
-export const ROD = { ax: 140, ay: 455, bx: 500, by: 795, off: 15, r: 6.5 };
-export const CARR = { x0: 536, y0: 572, x1: 676, y1: 716 };
-export const SLOT = { x0: 552, y0: 630, x1: 660, y1: 648 };
-export const RAILS = [{ x: 600, w: 11 }, { x: 650, w: 11 }];
-export const RAIL_Y0 = 528, RAIL_Y1 = 806;
-export const OUTLET = { x: 392, y: 790, r: 13 };
+export const FLOOR = { x0: 98, y0: 198, x1: 682, y1: 800, r: 14 };
+/** Closing day: the right side panel is off and the chassis channel behind it shows. */
+export const BAY = { x0: 682, y0: 344, x1: 724, y1: 604 };
+/** dimpled stainless table across the front, where the ski rides in */
+export const PLATE = { x0: HOUSE.x0, y0: 798, x1: HOUSE.x1, y1: HOUSE.y1 };
+export const MOTOR = { x0: 448, y0: 176, x1: 704, y1: 340, r: 8 };
+/** contact wheel: steel face with four lightening holes, rubber tyre under the belt */
+export const DISC = { x: 522, y: 664, r: 168, rimIn: 154, holeDist: 70, holeR: 22, hubR: 28 };
+/** ribbed tension pulley */
+export const PULLEY = { x: 214, y: 276, r: 56 };
+/** green C-frame: a bar from the back wall to behind the wheel, and a web across to the right wall */
+export const FRAME = [
+  { x0: 384, y0: HOUSE.y0 + RIM, x1: 426, y1: 500 },
+  { x0: 426, y0: 472, x1: HOUSE.x1 - RIM, y1: 488 },
+  { x0: 236, y0: 326, x1: 384, y1: 390 }, // shelf the pulley arm is bolted to
+];
+/** clamp block, sitting against the table, with the upright plate on its right */
+export const CARR = { x0: 92, y0: 684, x1: 266, y1: 796 };
+export const SHAFT_X = 206;
+/** black plastic stop the shaft spring seats against */
+export const STOP = { x0: 64, y0: 538, x1: 246, y1: 566 };
+/** the rods: shaft spring behind the clamp, and the tension lever */
+export const RODS = [
+  { ax: SHAFT_X, ay: STOP.y1, bx: SHAFT_X, by: CARR.y0, r: 8 },
+  { ax: 268, ay: 344, bx: 318, by: 506, r: 6 },
+];
+export const OUTLET = { x: 322, y: 782, r: 13 };
 export const FDRAIN = { x: 86, y: 1052, s: 48 }; // floor drain centre, half size
 export const MAT = { x0: 150, y0: 884, x1: 772, y1: 1152, r: 10 };
 export const HOSE_END = { x: 122, y: 1040 };
 export const NOZZLE_HOME = { x: 705, y: 1135 };
 export const POCKETS = [
-  { x: 128, y: 786, r: 36, d: 0.55 },
-  { x: 654, y: 788, r: 32, d: 0.5 },
-  { x: 606, y: 650, r: 54, d: 0.3 },
-  { x: 372, y: 566, r: 27, d: 0.32 },
+  { x: 128, y: 470, r: 34, d: 0.55 },
+  { x: 652, y: 418, r: 30, d: 0.5 },
+  { x: 318, y: 600, r: 30, d: 0.32 },
+  { x: 556, y: 430, r: 24, d: 0.3 },
 ];
 
-export const enum Zone { None, Disc, Carriage, Rods, Pulley, Floor, Hidden }
-export const ZONE_NAMES = ['', 'DISC', 'CARRIAGE', 'RODS', 'PULLEY', 'FLOOR OF HOUSING', 'HIDDEN'];
+/**
+ * The belt: an open loop round the wheel and the pulley. Angles are where the two
+ * straight runs leave each circle; the belt hugs the wheel from WRAP0 through the
+ * front round to WRAP1, the side away from the pulley.
+ */
+const BR1 = DISC.r - 2.5, BR2 = PULLEY.r - 2;
+const BD = Math.hypot(DISC.x - PULLEY.x, DISC.y - PULLEY.y);
+const BBASE = Math.atan2(DISC.y - PULLEY.y, DISC.x - PULLEY.x);
+const BOFF = Math.acos((BR2 - BR1) / BD);
+export const BELT = {
+  r1: BR1, r2: BR2, w: 7,
+  /** wheel-side angle of the back run (top right) and of the front run (left) */
+  a0: BBASE - BOFF, a1: BBASE + BOFF,
+  /** length of one straight run */
+  run: Math.sqrt(BD * BD - (BR1 - BR2) ** 2),
+};
+/** Point on the belt run: 0 = back run, 1 = front run; t from pulley (0) to wheel (1). */
+export function beltRun(run: number, t: number) {
+  const a = run ? BELT.a1 : BELT.a0;
+  const px = PULLEY.x + Math.cos(a) * BR2, py = PULLEY.y + Math.sin(a) * BR2;
+  const wx = DISC.x + Math.cos(a) * BR1, wy = DISC.y + Math.sin(a) * BR1;
+  return { x: px + (wx - px) * t, y: py + (wy - py) * t };
+}
+/** true where angle a (radians, about the wheel centre) is under the belt wrap */
+export const inWrap = (a: number) => a > BELT.a0 && a < BELT.a1;
+
+export const enum Zone { None, Disc, Table, Rods, Pulley, Floor, Hidden }
+export const ZONE_NAMES = ['', 'WHEEL', 'TABLE', 'RODS', 'PULLEY', 'FLOOR OF HOUSING', 'HIDDEN'];
 export const enum Mat { Concrete, Rubber, Paint, Steel, Motor }
-export const enum Up { None, Rod, Block, Guard, Bracket }
-export const enum Hid { None, Pulley, Carriage }
+/** parts that stand above the pan: water runs underneath, spray stops on them (except the thin rods) */
+export const enum Up { None, Rod, Block, Belt, Bracket, Plate, Frame }
+export const enum Hid { None, Pulley, Clamp }
 export const enum DZ { Out, Face, Hole, Rim, Hub }
 
-export const DN = 152; // disc-local grid, 2px cells, centred on the disc
-const RL = Math.hypot(ROD.bx - ROD.ax, ROD.by - ROD.ay);
-export const ROD_U = { x: (ROD.bx - ROD.ax) / RL, y: (ROD.by - ROD.ay) / RL };
-export const ROD_N = { x: -ROD_U.y, y: ROD_U.x };
-export const ROD_LEN = RL;
-export const ROD_ANGLE = Math.atan2(ROD_U.y, ROD_U.x);
+export const DN = 172; // disc-local grid, 2px cells, centred on the disc
 
 export function sdRoundRect(x: number, y: number, r: { x0: number; y0: number; x1: number; y1: number; r?: number }) {
   const rad = r.r ?? 0;
@@ -59,25 +105,18 @@ const inRect = (x: number, y: number, r: { x0: number; y0: number; x1: number; y
 /** Distance into the pan floor (positive inside). Accounts for the open bay. */
 export function floorDepth(x: number, y: number, deep: boolean) {
   let d = -sdRoundRect(x, y, FLOOR);
-  if (deep && y > BAY.y0 && y < BAY.y1 && x < FLOOR.x0 + 20) {
-    d = Math.max(d, Math.min(x - BAY.x0, y - BAY.y0, BAY.y1 - y));
+  if (deep && y > BAY.y0 && y < BAY.y1 && x > FLOOR.x1 - 20) {
+    d = Math.max(d, Math.min(BAY.x1 - x, y - BAY.y0, BAY.y1 - y));
   }
   return d;
 }
 
-export function rodDist(x: number, y: number) {
-  const px = x - ROD.ax, py = y - ROD.ay;
-  const t = px * ROD_U.x + py * ROD_U.y;
-  const s = px * ROD_N.x + py * ROD_N.y;
-  return { t, s, d: Math.min(Math.abs(s - ROD.off), Math.abs(s + ROD.off)) };
-}
-
-export function inGuard(x: number, y: number) {
-  const dx = x - DISC.x, dy = y - DISC.y;
-  const r = Math.hypot(dx, dy);
-  if (r < GUARD.r0 || r > GUARD.r1) return false;
-  const a = Math.atan2(dy, dx);
-  return a > GUARD.a0 && a < GUARD.a1;
+/** Distance from (x, y) to rod segment s, and how far along it. */
+export function segDist(x: number, y: number, s: { ax: number; ay: number; bx: number; by: number }) {
+  const vx = s.bx - s.ax, vy = s.by - s.ay, len = Math.hypot(vx, vy);
+  const t = ((x - s.ax) * vx + (y - s.ay) * vy) / len;
+  const tc = clamp(t, 0, len);
+  return { t, len, d: Math.hypot(x - (s.ax + (vx * tc) / len), y - (s.ay + (vy * tc) / len)) };
 }
 
 export function pocketAt(x: number, y: number) {
@@ -106,16 +145,16 @@ export function heightAt(x: number, y: number, deep: boolean) {
   }
   const d = floorDepth(x, y, deep);
   let h = panHeight(x, y);
+  const dr = Math.hypot(x - DISC.x, y - DISC.y);
+  if (dr < DISC.r) return 7 + 0.5 * (1 - (dr * dr) / (DISC.r * DISC.r));
+  if (d > -WALL && sdRoundRect(x, y, MOTOR) < 0) {
+    const mx = (x - (MOTOR.x0 + MOTOR.x1) / 2) / 128, my = (y - (MOTOR.y0 + MOTOR.y1) / 2) / 82;
+    return Math.max(h, 0) + 5 + 0.5 * (1 - mx * mx) * (1 - my * my);
+  }
   if (d >= 0) {
-    if (deep && x < FLOOR.x0) h -= 0.25;
+    if (deep && x > FLOOR.x1) h -= 0.25;
     const od = Math.hypot(x - OUTLET.x, y - OUTLET.y);
     if (od < 22) h -= 0.6 * (1 - od / 22);
-    if (sdRoundRect(x, y, MOTOR) < 0) {
-      const mx = (x - (MOTOR.x0 + MOTOR.x1) / 2) / 106, my = (y - (MOTOR.y0 + MOTOR.y1) / 2) / 98;
-      return h + 5 + 0.5 * (1 - mx * mx) * (1 - my * my);
-    }
-    const dr = Math.hypot(x - DISC.x, y - DISC.y);
-    if (dr < DISC.r || inGuard(x, y)) return 7 + 0.5 * (1 - (dr * dr) / (DISC.r * DISC.r));
     const pr = Math.hypot(x - PULLEY.x, y - PULLEY.y);
     if (pr < PULLEY.r) return h + 3 + 0.4 * (1 - (pr * pr) / (PULLEY.r * PULLEY.r));
     return h;
@@ -156,13 +195,14 @@ export function buildLayout(deep: boolean): Layout {
       if (d >= 0) {
         insideG[i] = 1;
         pocketG[i] = pocketAt(x, y);
-        if (sdRoundRect(x, y, MOTOR) < 0) motorG[i] = 1;
       }
+      if (d > -WALL && sdRoundRect(x, y, MOTOR) < 0) motorG[i] = 1;
     }
   const n = FW * FH;
   const zone = new Uint8Array(n), hid = new Uint8Array(n), up = new Uint8Array(n);
   const mat = new Uint8Array(n), disc = new Uint8Array(n), wall = new Uint8Array(n);
-  const awayX = -0.755, awayY = -0.656; // direction from the operator past the pulley
+  // direction from the operator past the pulley, toward the back wall
+  const ox = PULLEY.x - 600, oy = PULLEY.y - 1100, ol = Math.hypot(ox, oy), awayX = ox / ol, awayY = oy / ol;
   for (let fy = 0; fy < FH; fy++)
     for (let fx = 0; fx < FW; fx++) {
       const x = fx * FC + 1, y = fy * FC + 1, i = fy * FW + fx;
@@ -171,64 +211,64 @@ export function buildLayout(deep: boolean): Layout {
         continue;
       }
       mat[i] = Mat.Paint;
-      const d = floorDepth(x, y, deep);
-      if (d <= -WALL) continue; // rim
-      if (d < 0) {
-        zone[i] = Zone.Floor;
-        wall[i] = 1;
+      // the wheel stands over everything round it, the table included
+      const ddx = x - DISC.x, ddy = y - DISC.y, dr = Math.hypot(ddx, ddy);
+      if (dr < DISC.r) {
+        disc[i] = 1;
+        mat[i] = dr > DISC.rimIn ? Mat.Rubber : Mat.Steel;
+        if (dr > DISC.r - BELT.w && inWrap(Math.atan2(ddy, ddx))) up[i] = Up.Belt;
         continue;
       }
-      zone[i] = Zone.Floor;
+      if (y >= PLATE.y0) {
+        up[i] = Up.Plate;
+        mat[i] = Mat.Steel;
+        continue;
+      }
+      const d = floorDepth(x, y, deep);
+      if (d <= -WALL) continue; // rim
       if (sdRoundRect(x, y, MOTOR) < 0) {
-        zone[i] = Zone.None;
         mat[i] = Mat.Motor;
         continue;
       }
-      const dr = Math.hypot(x - DISC.x, y - DISC.y);
-      if (inGuard(x, y)) {
-        up[i] = Up.Guard;
-        zone[i] = Zone.None;
-        mat[i] = Mat.Steel;
-        if (dr < DISC.r) disc[i] = 1;
-        continue;
-      }
-      if (dr < DISC.r) {
-        disc[i] = 1;
-        zone[i] = Zone.None;
-        mat[i] = dr > DISC.rimIn ? Mat.Rubber : Mat.Steel;
-        continue;
-      }
+      // behind the pulley, between it and the back wall
       const pdx = x - PULLEY.x, pdy = y - PULLEY.y, pr = Math.hypot(pdx, pdy);
-      if (pr < PULLEY.r) {
-        zone[i] = Zone.Pulley;
-        mat[i] = Mat.Steel;
-      } else if (pr < PULLEY.r + 26 && (pdx * awayX + pdy * awayY) / pr > 0.3) {
+      if (pr >= PULLEY.r && pr < PULLEY.r + 26 && (pdx * awayX + pdy * awayY) / pr > 0.3) {
         zone[i] = Zone.Hidden;
         hid[i] = Hid.Pulley;
-      }
-      for (const r of RAILS)
-        if (x >= r.x && x < r.x + r.w && y >= RAIL_Y0 && y < RAIL_Y1) {
-          zone[i] = Zone.Carriage;
-          mat[i] = Mat.Steel;
-        }
-      // under the carriage block, plus the fringe that oozes out the front and left
-      if (x >= CARR.x0 - 8 && x < CARR.x1 && y >= CARR.y0 && y < CARR.y1 + 10) {
+        if (d < 0) wall[i] = 1;
+      } else if (d < 0) {
+        zone[i] = Zone.Floor;
+        wall[i] = 1;
+      } else if (pr < PULLEY.r) {
+        zone[i] = Zone.Pulley;
+        mat[i] = Mat.Steel;
+      } else zone[i] = Zone.Floor;
+      // under the clamp block, plus the fringe that oozes out of its open sides
+      if (x >= CARR.x0 && x < CARR.x1 + 8 && y >= CARR.y0 - 8 && y < CARR.y1) {
         zone[i] = Zone.Hidden;
-        hid[i] = Hid.Carriage;
-        mat[i] = Mat.Paint;
+        hid[i] = Hid.Clamp;
       }
-      if (inRect(x, y, CARR) && !inRect(x, y, SLOT)) {
+      if (inRect(x, y, CARR)) {
         up[i] = Up.Block;
         mat[i] = Mat.Steel;
       }
-      const rd = rodDist(x, y);
-      if (rd.d < ROD.r && rd.t > 0 && rd.t < RL) {
-        up[i] = Up.Rod;
-        mat[i] = Mat.Steel;
-      }
-      if (Math.abs(rd.s) < 31 && (Math.abs(rd.t) < 20 || Math.abs(rd.t - RL) < 20)) {
+      for (const f of FRAME)
+        if (inRect(x, y, f)) {
+          up[i] = Up.Frame;
+          zone[i] = Zone.None;
+          hid[i] = Hid.None;
+        }
+      if (inRect(x, y, STOP)) {
         up[i] = Up.Bracket;
         mat[i] = Mat.Steel;
+        if (zone[i] === Zone.Floor) zone[i] = Zone.None;
+      }
+      for (const s of RODS) {
+        const rd = segDist(x, y, s);
+        if (rd.d < s.r && rd.t > 0 && rd.t < rd.len && up[i] !== Up.Block) {
+          up[i] = Up.Rod;
+          mat[i] = Mat.Steel;
+        }
       }
     }
   const dz = new Uint8Array(DN * DN), dhid = new Uint8Array(DN * DN);
@@ -242,8 +282,8 @@ export function buildLayout(deep: boolean): Layout {
         if (Math.hypot(lx - Math.cos(a) * DISC.holeDist, ly - Math.sin(a) * DISC.holeDist) < DISC.holeR) z = DZ.Hole;
       }
       dz[k] = z;
-      const a = Math.atan2(ly, lx);
-      if (z === DZ.Hole || (r >= GUARD.r0 && a > GUARD.a0 && a < GUARD.a1)) dhid[k] = 1;
+      // the holes, and the tyre where the belt hides it when the wheel is at rest
+      if (z === DZ.Hole || (r > DISC.r - BELT.w && inWrap(Math.atan2(ly, lx)))) dhid[k] = 1;
     }
   const L: Layout = { deep, h, pocketG, motorG, insideG, zone, hid, up, mat, disc, wall, dz, dhid };
   cache.set(deep, L);
