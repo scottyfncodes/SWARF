@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentShift, freshSave, loadSave, recordBest, storeSave, unlocked } from '../src/save';
-import { OUTLET, CARR, FC, FW, Zone } from '../src/geom';
+import { OUTLET, CARR, BELT, DISC, FC, FW, Zone } from '../src/geom';
 import { FLAT, JET, Sim } from '../src/sim';
 import { SHIFTS } from '../src/shifts';
 
@@ -33,26 +33,31 @@ describe('save', () => {
 
 describe('hidden spots', () => {
   const under = (s: Sim) => { let v = 0; for (let y = CARR.y0 + 10; y < CARR.y1 - 10; y += FC) for (let x = CARR.x0 + 10; x < CARR.x1 - 10; x += FC) v += s.paste[(y / FC) * FW + x / FC]; return v; };
-  it('sludge under the carriage only moves when the jet runs along its front lip', () => {
+  it('sludge under the clamp block only moves when the jet drives into its open right side', () => {
     const s = new Sim(SHIFTS[0]);
     const v0 = under(s);
-    for (let t = 0; t < 3; t += 1 / 60) s.step(1 / 60, { on: true, tx: 606, ty: 640, nx: 640, ny: 760, hn: 170, pattern: JET });
+    for (let t = 0; t < 3; t += 1 / 60) s.step(1 / 60, { on: true, tx: 180, ty: 740, nx: 200, ny: 860, hn: 170, pattern: JET });
     expect(under(s)).toBeGreaterThan(v0 * 0.9);
-    for (let t = 0; t < 4; t += 1 / 60) s.step(1 / 60, { on: true, tx: 545 + (t / 4) * 125, ty: 721, nx: 640, ny: 880, hn: 200, pattern: JET });
+    // along the right lip, but aimed straight back: the jet glances off
+    for (let t = 0; t < 2; t += 1 / 60) s.step(1 / 60, { on: true, tx: CARR.x1 + 2, ty: CARR.y0 + 10 + (t / 2) * 90, nx: CARR.x1 + 2, ny: 900, hn: 200, pattern: JET });
+    expect(under(s)).toBeGreaterThan(v0 * 0.9);
+    for (let t = 0; t < 4; t += 1 / 60) s.step(1 / 60, { on: true, tx: CARR.x1 + 2, ty: CARR.y0 + 4 + (t / 4) * 104, nx: 540, ny: 900, hn: 200, pattern: JET });
     expect(under(s)).toBeLessThan(v0 * 0.5);
   });
 
-  it('a quarter-turn jog brings the disc out from under the guard', () => {
+  it('a quarter-turn jog brings the tyre out from under the belt', () => {
     const s = new Sim(SHIFTS[0]);
     const hidden0 = s.zonePct[Zone.Hidden];
-    const blast = () => { for (let t = 0; t < 4; t += 1 / 60) { const a = -1.4 + (t / 4) * 1.3; s.step(1 / 60, { on: true, tx: 520 + Math.cos(a) * 124, ty: 366 + Math.sin(a) * 124, nx: 560 + Math.cos(a) * 124, ny: 440 + Math.sin(a) * 124, hn: 170, pattern: FLAT }); } };
-    blast();
+    const r = DISC.r - 4;
+    const blast = (a0: number, a1: number) => { for (let t = 0; t < 4; t += 1 / 60) { const a = a0 + (t / 4) * (a1 - a0); s.step(1 / 60, { on: true, tx: DISC.x + Math.cos(a) * r, ty: DISC.y + Math.sin(a) * r, nx: DISC.x + Math.cos(a) * r + 40, ny: DISC.y + Math.sin(a) * r + 74, hn: 170, pattern: FLAT }); } };
+    // hosing the belt itself reaches nothing underneath
+    blast(BELT.a0 + 0.2, BELT.a1 - 0.2);
     s.computeStats();
     expect(s.zonePct[Zone.Hidden]).toBeLessThan(hidden0 + 1);
     expect(s.jog(1)).toBe(true);
     for (let t = 0; t < 1; t += 1 / 60) s.step(1 / 60, { on: false, tx: 0, ty: 0, nx: 0, ny: 0, hn: 300, pattern: 0 });
-    // what was under the guard now sits a quarter turn on
-    for (let t = 0; t < 4; t += 1 / 60) { const a = 0.2 + (t / 4) * 1.3; s.step(1 / 60, { on: true, tx: 520 + Math.cos(a) * 124, ty: 366 + Math.sin(a) * 124, nx: 560 + Math.cos(a) * 124, ny: 440 + Math.sin(a) * 124, hn: 170, pattern: FLAT }); }
+    // what was under the belt now sits a quarter turn on, in the open arc
+    blast(BELT.a1 + 0.05, BELT.a1 + Math.PI / 2 - 0.05);
     s.computeStats();
     expect(s.zonePct[Zone.Hidden]).toBeGreaterThan(hidden0 + 3);
   });

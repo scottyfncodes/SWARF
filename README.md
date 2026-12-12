@@ -1,6 +1,8 @@
 # SWARF
 
-Hose out a ski and snowboard edge-grinding machine at the end of the shift.
+Hose out a ski and snowboard belt edge grinder at the end of the shift.
+
+The machine is drawn from photos of the real one with its lid open: the contact wheel front right with the blue abrasive belt wrapped round it, the ribbed tension pulley and its lever at the back, the clamp block and shaft front left with the crank and support roller out front, the green C-frame and motor box at the back right, the dimpled stainless table across the front and the adjuster knobs down the left wall.
 
 Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when you think it is clean and the machine gets inspected with a flashlight.
 
@@ -12,7 +14,7 @@ Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when 
 | Spray | The right thumb sprays a gentle stream while it is down. For more, slide the pressure lever (bottom left) up with the left thumb: higher is harder and uses more water | Hold left button |
 | Move in close | Hold the aim still while spraying | Same |
 | Pattern | Tap the dial (right edge) | Click the dial, `1`–`4`, or `Space` to cycle |
-| Jog the disc a quarter turn | JOG DISC arrows below the machine, or twist two fingers | `Q` / `E` |
+| Jog the wheel a quarter turn | JOG WHEEL arrows below the machine, or twist two fingers | `Q` / `E` |
 | Zoom | Pinch the machine, or the `+` / `−` buttons on the right (tap the level to reset). The view follows the aim mark | Scroll wheel or trackpad pinch at the cursor, `+` / `−` / `0`; push the cursor against an edge to pan |
 | Full screen | Asked for on the first tap of the lid where the browser allows it, or from the title screen and the pause menu. On iPhone, Share › Add to Home Screen | `F` |
 | Pause | Menu button, top left | `Esc` |
@@ -24,8 +26,8 @@ Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when 
 - **SHOWER** is gentle and uses the most water. It floats loose abrasive grit to the drain and clears a clogged hose when held on the outlet.
 - **MIST** rinses thin film for very little water.
 - Nothing vanishes. Runoff carries what you wash off down the pan to the outlet and leaves a film where it slows or pools. Work top to bottom, back to front.
-- Hidden spots (inside the disc holes, the rim under the guard, behind the pulley, under the carriage) need the nozzle close in, a disc jog, or a jet along the front lip of the carriage. They only matter for a PERFECT.
-- Keep water off the stainless motor housing. Fill the moisture meter and the breaker trips.
+- Hidden spots (inside the wheel holes, the tyre under the belt, behind the pulley, under the clamp block) need the nozzle close in, a wheel jog, or a jet driven into the open right side of the clamp block. They only matter for a PERFECT.
+- Keep water off the green motor box in the back right corner. Fill the moisture meter and the breaker trips.
 - Less water and an early finish grade higher. CLEAN or better opens the next shift.
 
 ## Score, credits and the workbench

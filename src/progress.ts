@@ -64,7 +64,7 @@ export const UPGRADES: Upgrade[] = [
   {
     id: 'wand', cat: 'CONTROL', name: 'SPRAY WAND', blurb: 'Extension between grip and head. Gets in closer and steeper, and stays there longer.',
     levels: ['NO WAND', '9 IN WAND', '16 IN WAND', '24 IN WAND'], costs: [90, 200, 380],
-    effects: (l) => [{ t: `${pct(0.18 * l)} faster to move in close` }, { t: 'Steeper angle into the disc holes and pulley' }, { t: `Backs off ${pct(0.2 * l)} slower`, bad: true }],
+    effects: (l) => [{ t: `${pct(0.18 * l)} faster to move in close` }, { t: 'Steeper angle into the wheel holes and pulley' }, { t: `Backs off ${pct(0.2 * l)} slower`, bad: true }],
   },
   {
     id: 'doser', cat: 'CLEANING', name: 'DEGREASER DOSER', blurb: 'Hose-end siphon that meters shop degreaser into the rinse water.',

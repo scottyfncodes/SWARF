@@ -1,5 +1,5 @@
 /** Per-frame compositing: art, grime mask, water, wet look, debris, spray, nozzle, inspection. */
-import { APRON, Art, LID, TAPE, UPPER, paintHoseGloss } from './art';
+import { APRON, Art, LID, TAPE, UPPER, paintBelt, paintHoseGloss } from './art';
 import { CELL, DISC, DN, DZ, FC, FH, FW, GH, GW, H, HOUSE, OUTLET, Up, W, MOTOR } from './geom';
 import { FlairState, paintLive, restFlair, stepFlair } from './flair';
 import { NOZ, hosePaint, paintNozzle } from './nozzle';
@@ -179,7 +179,7 @@ export class Renderer {
     for (let y = 1; y < FH - 1; y++) {
       let i = y * FW + 1;
       for (let x = 1; x < FW - 1; x++, i++) {
-        if (up[i] === Up.None || up[i] === Up.Guard) { out[i] = 0; continue; }
+        if (up[i] === Up.None || up[i] === Up.Belt || up[i] === Up.Frame) { out[i] = 0; continue; }
         const p = uPaste[i], f = uFilm[i];
         if (p <= 0.004 && f <= 0.004) { out[i] = 0; continue; }
         out[i] = shade(p, f, grain[i], uPaste[i + 1] - uPaste[i - 1] + uPaste[i + FW] - uPaste[i - FW], 1);
@@ -383,6 +383,7 @@ export class Renderer {
       g.drawImage(this.waterC, 0, 0, W, H);
       g.drawImage(art.upper, UPPER.x, UPPER.y, UPPER.w, UPPER.h);
       g.drawImage(this.upC, 0, 0, W, H);
+      paintBelt(g, sim.discAngle);
       g.drawImage(this.wetC, 0, 0, W, H);
       this.drawDebris(g, sim, true);
       this.drawHose(g, sim, f.time);
@@ -391,6 +392,7 @@ export class Renderer {
       const ds = art.disc.width / art.scale;
       g.drawImage(art.disc, DISC.x - ds / 2, DISC.y - ds / 2, ds, ds);
       g.drawImage(art.upper, UPPER.x, UPPER.y, UPPER.w, UPPER.h);
+      paintBelt(g, 0);
       paintHoseGloss(g, art.hose);
     }
 
@@ -441,9 +443,9 @@ export class Renderer {
     g.lineCap = 'round';
     for (let q = 0; q < 2; q++) {
       const a0 = q * Math.PI + 2.2 + d * sweep, a1 = a0 + d * 0.9;
-      g.beginPath(); g.arc(0, 0, 119, a0, a1, d < 0); g.stroke();
+      g.beginPath(); g.arc(0, 0, DISC.r * 0.8, a0, a1, d < 0); g.stroke();
       g.save();
-      g.translate(Math.cos(a1) * 119, Math.sin(a1) * 119);
+      g.translate(Math.cos(a1) * DISC.r * 0.8, Math.sin(a1) * DISC.r * 0.8);
       g.rotate(a1 + (d > 0 ? Math.PI / 2 : -Math.PI / 2));
       g.beginPath(); g.moveTo(13, 0); g.lineTo(-5, -9); g.lineTo(-5, 9); g.closePath(); g.fill();
       g.restore();
