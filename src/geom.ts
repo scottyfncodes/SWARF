@@ -2,10 +2,9 @@
  * World geometry of the machine. Everything is in world px: 820 x 1180, top-down,
  * the operator at the bottom and the lid hinged at the back (top).
  *
- * Laid out from photos of the real belt edge grinder with its lid open: the big
- * contact wheel front right with the blue abrasive belt wrapped round its front,
- * the belt running back to a ribbed tension pulley on a lever at the back left,
- * the clamp block and its chrome shaft front left, the green C-frame and the
+ * Laid out from photos of the real belt edge grinder with its lid open and the
+ * belt off for cleaning: the big contact wheel front right, the ribbed tension
+ * pulley on its lever at the back left, the clamp block and its chrome shaft front left, the green C-frame and the
  * motor box at the back right, a dimpled stainless table across the front and
  * the adjuster knobs on the left wall.
  */
@@ -23,7 +22,7 @@ export const BAY = { x0: 682, y0: 344, x1: 724, y1: 604 };
 /** dimpled stainless table across the front, where the ski rides in */
 export const PLATE = { x0: HOUSE.x0, y0: 798, x1: HOUSE.x1, y1: HOUSE.y1 };
 export const MOTOR = { x0: 448, y0: 176, x1: 704, y1: 340, r: 8 };
-/** contact wheel: steel face with four lightening holes, rubber tyre under the belt */
+/** contact wheel: steel face with four lightening holes and a rubber tyre (the belt is off for cleaning) */
 export const DISC = { x: 522, y: 664, r: 168, rimIn: 154, holeDist: 70, holeR: 22, hubR: 28 };
 /** ribbed tension pulley */
 export const PULLEY = { x: 214, y: 276, r: 56 };
@@ -55,37 +54,11 @@ export const POCKETS = [
   { x: 556, y: 430, r: 24, d: 0.3 },
 ];
 
-/**
- * The belt: an open loop round the wheel and the pulley. Angles are where the two
- * straight runs leave each circle; the belt hugs the wheel from WRAP0 through the
- * front round to WRAP1, the side away from the pulley.
- */
-const BR1 = DISC.r - 2.5, BR2 = PULLEY.r - 2;
-const BD = Math.hypot(DISC.x - PULLEY.x, DISC.y - PULLEY.y);
-const BBASE = Math.atan2(DISC.y - PULLEY.y, DISC.x - PULLEY.x);
-const BOFF = Math.acos((BR2 - BR1) / BD);
-export const BELT = {
-  r1: BR1, r2: BR2, w: 7,
-  /** wheel-side angle of the back run (top right) and of the front run (left) */
-  a0: BBASE - BOFF, a1: BBASE + BOFF,
-  /** length of one straight run */
-  run: Math.sqrt(BD * BD - (BR1 - BR2) ** 2),
-};
-/** Point on the belt run: 0 = back run, 1 = front run; t from pulley (0) to wheel (1). */
-export function beltRun(run: number, t: number) {
-  const a = run ? BELT.a1 : BELT.a0;
-  const px = PULLEY.x + Math.cos(a) * BR2, py = PULLEY.y + Math.sin(a) * BR2;
-  const wx = DISC.x + Math.cos(a) * BR1, wy = DISC.y + Math.sin(a) * BR1;
-  return { x: px + (wx - px) * t, y: py + (wy - py) * t };
-}
-/** true where angle a (radians, about the wheel centre) is under the belt wrap */
-export const inWrap = (a: number) => a > BELT.a0 && a < BELT.a1;
-
 export const enum Zone { None, Disc, Table, Rods, Pulley, Floor, Hidden }
 export const ZONE_NAMES = ['', 'WHEEL', 'TABLE', 'RODS', 'PULLEY', 'FLOOR OF HOUSING', 'HIDDEN'];
 export const enum Mat { Concrete, Rubber, Paint, Steel, Motor }
 /** parts that stand above the pan: water runs underneath, spray stops on them (except the thin rods) */
-export const enum Up { None, Rod, Block, Belt, Bracket, Plate, Frame }
+export const enum Up { None, Rod, Block, Bracket, Plate, Frame }
 export const enum Hid { None, Pulley, Clamp }
 export const enum DZ { Out, Face, Hole, Rim, Hub }
 
@@ -216,7 +189,6 @@ export function buildLayout(deep: boolean): Layout {
       if (dr < DISC.r) {
         disc[i] = 1;
         mat[i] = dr > DISC.rimIn ? Mat.Rubber : Mat.Steel;
-        if (dr > DISC.r - BELT.w && inWrap(Math.atan2(ddy, ddx))) up[i] = Up.Belt;
         continue;
       }
       if (y >= PLATE.y0) {
@@ -282,8 +254,8 @@ export function buildLayout(deep: boolean): Layout {
         if (Math.hypot(lx - Math.cos(a) * DISC.holeDist, ly - Math.sin(a) * DISC.holeDist) < DISC.holeR) z = DZ.Hole;
       }
       dz[k] = z;
-      // the holes, and the tyre where the belt hides it when the wheel is at rest
-      if (z === DZ.Hole || (r > DISC.r - BELT.w && inWrap(Math.atan2(ly, lx)))) dhid[k] = 1;
+      // the holes: only a steep jet gets down them
+      if (z === DZ.Hole) dhid[k] = 1;
     }
   const L: Layout = { deep, h, pocketG, motorG, insideG, zone, hid, up, mat, disc, wall, dz, dhid };
   cache.set(deep, L);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BELT, CELL, DISC, FC, FW, GW, MOTOR, OUTLET, PULLEY, Zone, beltRun, inWrap } from '../src/geom';
+import { CELL, DISC, FC, FW, GW, MOTOR, OUTLET, Zone } from '../src/geom';
 import { FLAT, JET, MIST, SHOWER, Sim, SprayInput } from '../src/sim';
 import { SHIFTS, gradeOf } from '../src/shifts';
 
@@ -120,22 +120,6 @@ describe('hazards', () => {
     for (const d of s.debris.slice(0, 24)) { d.stuck = false; d.x = OUTLET.x + 4; d.y = OUTLET.y - 4; }
     run(s, 0.2);
     expect(s.clogged).toBe(true);
-  });
-});
-
-describe('machine', () => {
-  it('the belt runs leave both pulleys on a tangent', () => {
-    for (const run of [0, 1]) {
-      const p = beltRun(run, 0), q = beltRun(run, 1), ux = q.x - p.x, uy = q.y - p.y;
-      expect(Math.hypot(q.x - DISC.x, q.y - DISC.y)).toBeCloseTo(BELT.r1, 6);
-      expect(Math.hypot(p.x - PULLEY.x, p.y - PULLEY.y)).toBeCloseTo(BELT.r2, 6);
-      // the run is square to the radius at both ends
-      expect(Math.abs(ux * (q.x - DISC.x) + uy * (q.y - DISC.y)) / Math.hypot(ux, uy)).toBeLessThan(1e-6);
-      expect(Math.abs(ux * (p.x - PULLEY.x) + uy * (p.y - PULLEY.y)) / Math.hypot(ux, uy)).toBeLessThan(1e-6);
-    }
-    // it wraps the side of the wheel away from the pulley, the front included
-    expect(inWrap(Math.PI / 2)).toBe(true);
-    expect(inWrap(Math.atan2(PULLEY.y - DISC.y, PULLEY.x - DISC.x))).toBe(false);
   });
 });
 
