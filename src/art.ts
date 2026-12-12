@@ -1307,12 +1307,20 @@ export function paintBelt(g: Ctx, turn: number) {
 }
 
 // -------------------------------------------------------------------------- disc
-function paintDiscBack(g: Ctx, s: number) {
-  // what the holes look down on: the pan floor in the wheel's own shadow
+function paintDiscBack(g: Ctx, s: number, R: () => number) {
+  // what the holes look down on: the blue drive housing under the wheel, in its shadow
   shadow(g, s, () => circ(g, DISC.x, DISC.y, DISC.r), 12, 5, 8, 0.6);
-  g.fillStyle = rad(g, DISC.x + 6, DISC.y + 8, DISC.r * 0.2, DISC.r, [[0, 'rgba(6,14,4,0.62)'], [0.75, 'rgba(6,14,4,0.5)'], [1, 'rgba(6,14,4,0.3)']]);
+  g.fillStyle = rad(g, DISC.x - 24, DISC.y - 30, 8, DISC.r, [[0, '#3a6aa6'], [0.45, '#2c5a94'], [0.8, '#1c3f6c'], [1, '#11294a']]);
   circ(g, DISC.x, DISC.y, DISC.r - 1);
   g.fill();
+  // worn paint: scuffs and a few chips down to dark primer
+  g.lineCap = 'round';
+  for (let i = 0; i < 70; i++) {
+    const a = R() * TAU, r = 30 + R() * 110, x = DISC.x + Math.cos(a) * r, y = DISC.y + Math.sin(a) * r, l = 3 + R() * 9, t = R() * TAU;
+    g.strokeStyle = R() < 0.6 ? `rgba(120,160,205,${0.12 + R() * 0.18})` : `rgba(8,18,34,${0.2 + R() * 0.25})`;
+    g.lineWidth = 0.6 + R() * 0.9;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(t) * l, y + Math.sin(t) * l); g.stroke();
+  }
 }
 
 function paintDisc(s: number, R: () => number) {
@@ -1402,6 +1410,9 @@ function paintDisc(s: number, R: () => number) {
     g.globalCompositeOperation = 'destination-out';
     circ(g, hx, hy, DISC.holeR); g.fill();
     g.restore();
+    // the bore through the thick wheel: dark at its wall, open in the middle
+    g.fillStyle = rad(g, hx, hy, DISC.holeR * 0.45, DISC.holeR, [[0, 'rgba(4,10,20,0)'], [0.7, 'rgba(4,10,20,0.35)'], [1, 'rgba(4,10,20,0.75)']]);
+    circ(g, hx, hy, DISC.holeR); g.fill();
     g.strokeStyle = 'rgba(240,243,245,0.9)'; g.lineWidth = 1.6; circ(g, hx, hy, DISC.holeR + 1.4); g.stroke();
     g.strokeStyle = 'rgba(20,24,28,0.75)'; g.lineWidth = 1.6; circ(g, hx, hy, DISC.holeR + 0.2); g.stroke();
   }
@@ -1695,7 +1706,7 @@ export function paintArt(scale: number, deep: boolean): Art {
   paintAirLines(g, scale);
   paintHousing(g, scale, R, deep);
   paintCables(g, scale);
-  paintDiscBack(g, scale);
+  paintDiscBack(g, scale, rng(907)); // own stream, so the rest of the art keeps its look
   paintMotor(g, scale, R);
   paintPulley(g, scale, R);
   const [upper, ug] = mk(UPPER.w, UPPER.h, scale);

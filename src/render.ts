@@ -223,7 +223,13 @@ export class Renderer {
     const stops: [number, string][] = [[0, 'rgba(255,255,255,0.46)'], [0.07, 'rgba(255,255,255,0.05)'], [0.2, 'rgba(0,10,20,0.22)'], [0.36, 'rgba(0,10,20,0.05)'], [0.5, 'rgba(255,255,255,0.40)'], [0.58, 'rgba(255,255,255,0.04)'], [0.72, 'rgba(0,10,20,0.24)'], [0.88, 'rgba(0,10,20,0.04)'], [1, 'rgba(255,255,255,0.46)']];
     for (const [o, c] of stops) cg.addColorStop(o, c);
     g.fillStyle = cg;
-    g.beginPath(); g.arc(0, 0, DISC.rimIn - 1, 0, TAU); g.arc(0, 0, DISC.hubR + 1, 0, TAU, true); g.fill();
+    g.beginPath(); g.arc(0, 0, DISC.rimIn - 1, 0, TAU); g.arc(0, 0, DISC.hubR + 1, TAU, 0, true);
+    // the sheen is on the steel face, not down the holes
+    for (let q = 0; q < 4; q++) {
+      const a = Math.PI / 4 + (q * TAU) / 4 + sim.discAngle, hx = Math.cos(a) * DISC.holeDist, hy = Math.sin(a) * DISC.holeDist;
+      g.moveTo(hx + DISC.holeR + 0.5, hy); g.arc(hx, hy, DISC.holeR + 0.5, TAU, 0, true); // TAU to 0: a whole turn the other way
+    }
+    g.fill();
     g.globalCompositeOperation = 'source-over';
     g.save();
     g.rotate(sim.discAngle);
