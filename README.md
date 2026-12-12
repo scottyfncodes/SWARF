@@ -2,7 +2,7 @@
 
 Hose out a ski and snowboard belt edge grinder at the end of the shift.
 
-The machine is drawn from photos of the real one with its lid open: the contact wheel front right with the blue abrasive belt wrapped round it, the ribbed tension pulley and its lever at the back, the clamp block and shaft front left with the crank and support roller out front, the green C-frame and motor box at the back right, the dimpled stainless table across the front and the adjuster knobs down the left wall.
+The machine is drawn from photos of the real one with its lid open and the belt off for cleaning: the contact wheel front right, the ribbed tension pulley and its lever at the back, the clamp block and shaft front left with the crank and support roller out front, the green C-frame and motor box at the back right, the dimpled stainless table across the front and the adjuster knobs down the left wall.
 
 Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when you think it is clean and the machine gets inspected with a flashlight.
 
@@ -26,7 +26,7 @@ Eight shifts. The store closes at 9:00; the clock starts at 8:40. Tap DONE when 
 - **SHOWER** is gentle and uses the most water. It floats loose abrasive grit to the drain and clears a clogged hose when held on the outlet.
 - **MIST** rinses thin film for very little water.
 - Nothing vanishes. Runoff carries what you wash off down the pan to the outlet and leaves a film where it slows or pools. Work top to bottom, back to front.
-- Hidden spots (inside the wheel holes, the tyre under the belt, behind the pulley, under the clamp block) need the nozzle close in, a wheel jog, or a jet driven into the open right side of the clamp block. They only matter for a PERFECT.
+- Hidden spots (inside the wheel holes, behind the pulley, under the clamp block) need the nozzle close in, or a jet driven into the open right side of the clamp block. A jet only gets down a wheel hole from steeply above: jog the wheel to bring a hole at the back round to the front. They only matter for a PERFECT.
 - Keep water off the green motor box in the back right corner. Fill the moisture meter and the breaker trips.
 - Less water and an early finish grade higher. CLEAN or better opens the next shift.
 

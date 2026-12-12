@@ -3,8 +3,8 @@
  * Everything is drawn from the same geometry the simulation uses.
  */
 import {
-  BAY, BELT, CARR, DISC, FDRAIN, FLOOR, FRAME, H, HOUSE, MAT, MOTOR, OUTLET, PLATE, POCKETS, PULLEY, RIM, RODS, SHAFT_X,
-  STOP, W, WALL, HOSE_END, beltRun,
+  BAY, CARR, DISC, FDRAIN, FLOOR, FRAME, H, HOUSE, MAT, MOTOR, OUTLET, PLATE, POCKETS, PULLEY, RIM, RODS, SHAFT_X,
+  STOP, W, WALL, HOSE_END,
 } from './geom';
 import { TAU, rng } from './util';
 
@@ -1197,112 +1197,6 @@ function paintUpper(g: Ctx, s: number, R: () => number) {
   g.save();
   g.globalCompositeOperation = 'destination-out';
   circ(g, DISC.x, DISC.y, DISC.r + 0.5); g.fill();
-  g.restore();
-}
-
-/**
- * The abrasive belt, drawn every frame so its print runs with the wheel when it is jogged.
- * `turn` is the wheel's angle in radians.
- */
-export function paintBelt(g: Ctx, turn: number) {
-  const s = turn * BELT.r1;
-  const runs = [0, 1].map((i) => {
-    const p = beltRun(i, 0), q = beltRun(i, 1), l = Math.hypot(q.x - p.x, q.y - p.y);
-    return { p, q, l, ux: (q.x - p.x) / l, uy: (q.y - p.y) / l, wp: i ? 9 : 15, wq: 5 };
-  });
-  const band = (r: (typeof runs)[0], ox = 0, oy = 0) => {
-    const nx = -r.uy, ny = r.ux;
-    g.beginPath();
-    g.moveTo(r.p.x + nx * r.wp * 0.5 + ox, r.p.y + ny * r.wp * 0.5 + oy);
-    g.lineTo(r.q.x + nx * r.wq * 0.5 + ox, r.q.y + ny * r.wq * 0.5 + oy);
-    g.lineTo(r.q.x - nx * r.wq * 0.5 + ox, r.q.y - ny * r.wq * 0.5 + oy);
-    g.lineTo(r.p.x - nx * r.wp * 0.5 + ox, r.p.y - ny * r.wp * 0.5 + oy);
-    g.closePath();
-  };
-  const wrapW = (o = 0) => { g.beginPath(); g.arc(DISC.x, DISC.y, BELT.r1 + o, BELT.a0, BELT.a1); };
-  const wrapP = (o = 0) => { g.beginPath(); g.arc(PULLEY.x, PULLEY.y, BELT.r2 + o, BELT.a1, BELT.a0 + TAU); };
-  // abrasive grit: fine broken threads of light and dark running with the belt
-  const GRIT = [[1.1, 2.6, 0.7, 3.4, 1.6, 2.2], [0.8, 3.1, 1.4, 1.9, 0.6, 4.2], [1.5, 2.2, 0.9, 3.6]];
-  const grit = (path: (o: number) => void, w: number, off: number) => {
-    g.lineWidth = 0.9;
-    for (let k = 0, n = Math.max(2, Math.round(w / 1.8)); k < n; k++) {
-      const o = (k / (n - 1) - 0.5) * (w - 2);
-      g.setLineDash(GRIT[k % 3]);
-      g.lineDashOffset = off + k * 1.7;
-      g.strokeStyle = k % 2 ? 'rgba(190,215,255,0.5)' : 'rgba(8,26,72,0.45)';
-      path(o); g.stroke();
-      g.lineDashOffset = off * 1.3 + k * 2.9 + 1;
-      g.strokeStyle = k % 2 ? 'rgba(8,26,72,0.4)' : 'rgba(200,222,255,0.38)';
-      path(o); g.stroke();
-    }
-    g.setLineDash([]);
-  };
-  g.save();
-  // the runs stand well above the pan: their shadows fall a way off
-  g.fillStyle = 'rgba(0,20,0,0.16)';
-  for (const r of runs) { band(r, 6, 10); g.fill(); band(r, 4, 7); g.fill(); }
-  g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 3;
-  g.beginPath(); g.arc(DISC.x + 1.5, DISC.y + 2.5, DISC.r + 1, BELT.a0, BELT.a1); g.stroke();
-  // wrap round the tyre and the pulley
-  g.lineCap = 'butt';
-  g.strokeStyle = '#1c4596'; g.lineWidth = BELT.w; wrapW(); g.stroke();
-  g.strokeStyle = '#2f68cc'; g.lineWidth = BELT.w - 2.6; wrapW(); g.stroke();
-  grit(wrapW, BELT.w - 1, -s);
-  // round the pulley the belt twists from the front run's width to the back run's
-  {
-    const a0 = BELT.a1, a1 = BELT.a0 + TAU, w0 = runs[1].wp, w1 = runs[0].wp, n = 40;
-    const at = (k: number, side: number) => {
-      const f = k / n, a = a0 + (a1 - a0) * f, w = w0 + (w1 - w0) * f * f * (3 - 2 * f);
-      const r = BELT.r2 + side * w * 0.5;
-      return [PULLEY.x + Math.cos(a) * r, PULLEY.y + Math.sin(a) * r];
-    };
-    g.beginPath();
-    for (let k = 0; k <= n; k++) g.lineTo(...(at(k, 1) as [number, number]));
-    for (let k = n; k >= 0; k--) g.lineTo(...(at(k, -1) as [number, number]));
-    g.closePath();
-    g.fillStyle = '#2f68cc'; g.fill();
-    g.save(); g.clip();
-    grit(wrapP, (w0 + w1) / 2, -s);
-    g.restore();
-    g.strokeStyle = '#1c4596'; g.lineWidth = 1.3;
-    for (const side of [1, -1]) { g.beginPath(); for (let k = 0; k <= n; k++) g.lineTo(...(at(k, side) as [number, number])); g.stroke(); }
-  }
-  g.strokeStyle = 'rgba(220,235,255,0.55)'; g.lineWidth = 0.9;
-  g.beginPath(); g.arc(DISC.x, DISC.y, BELT.r1 + BELT.w / 2 - 0.6, BELT.a0, BELT.a1); g.stroke();
-  // the straight runs: twisted, so the face shows where they leave the pulley and the edge where they meet the wheel
-  for (const [i, r] of runs.entries()) {
-    const nx = -r.uy, ny = r.ux;
-    g.fillStyle = lin(g, r.p.x, r.p.y, r.q.x, r.q.y, [[0, '#3a74d8'], [0.55, '#2c62c6'], [1, '#1d4aa0']]);
-    band(r); g.fill();
-    g.save(); band(r); g.clip();
-    grit((o) => {
-      const f = o / (r.wp - 1);
-      g.beginPath(); g.moveTo(r.p.x + nx * f * r.wp, r.p.y + ny * f * r.wp); g.lineTo(r.q.x + nx * f * r.wq, r.q.y + ny * f * r.wq);
-    }, r.wp, i ? s : -s);
-    // edge light along the twist
-    g.strokeStyle = 'rgba(210,228,255,0.6)'; g.lineWidth = 1.2;
-    g.beginPath(); g.moveTo(r.p.x + nx * (r.wp * 0.5 - 0.8), r.p.y + ny * (r.wp * 0.5 - 0.8)); g.lineTo(r.q.x + nx * (r.wq * 0.5 - 0.6), r.q.y + ny * (r.wq * 0.5 - 0.6)); g.stroke();
-    if (i === 0) {
-      // printed backing: grit and maker, running with the belt
-      g.translate(r.p.x, r.p.y);
-      g.rotate(Math.atan2(r.uy, r.ux));
-      g.fillStyle = 'rgba(235,242,255,0.85)';
-      g.font = '700 7px "Barlow Condensed", sans-serif';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      const off = ((s % 120) + 120) % 120;
-      for (let d = off - 120; d < r.l * 0.62; d += 120) {
-        if (d < 14) continue;
-        g.globalAlpha = Math.max(0, 1 - d / (r.l * 0.62));
-        g.fillText('P100', d, 0.5);
-        g.fillText('ZR', d + 34, 0.5);
-      }
-      g.globalAlpha = 1;
-    }
-    g.restore();
-    g.strokeStyle = 'rgba(8,24,70,0.7)'; g.lineWidth = 0.8;
-    for (const sd of [1, -1]) { g.beginPath(); g.moveTo(r.p.x + nx * sd * r.wp * 0.5, r.p.y + ny * sd * r.wp * 0.5); g.lineTo(r.q.x + nx * sd * r.wq * 0.5, r.q.y + ny * sd * r.wq * 0.5); g.stroke(); }
-  }
   g.restore();
 }
 

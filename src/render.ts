@@ -1,5 +1,5 @@
 /** Per-frame compositing: art, grime mask, water, wet look, debris, spray, nozzle, inspection. */
-import { APRON, Art, LID, TAPE, UPPER, paintBelt, paintHoseGloss } from './art';
+import { APRON, Art, LID, TAPE, UPPER, paintHoseGloss } from './art';
 import { CELL, DISC, DN, DZ, FC, FH, FW, GH, GW, H, HOUSE, OUTLET, Up, W, MOTOR } from './geom';
 import { FlairState, paintLive, restFlair, stepFlair } from './flair';
 import { NOZ, hosePaint, paintNozzle } from './nozzle';
@@ -179,7 +179,7 @@ export class Renderer {
     for (let y = 1; y < FH - 1; y++) {
       let i = y * FW + 1;
       for (let x = 1; x < FW - 1; x++, i++) {
-        if (up[i] === Up.None || up[i] === Up.Belt || up[i] === Up.Frame) { out[i] = 0; continue; }
+        if (up[i] === Up.None || up[i] === Up.Frame) { out[i] = 0; continue; }
         const p = uPaste[i], f = uFilm[i];
         if (p <= 0.004 && f <= 0.004) { out[i] = 0; continue; }
         out[i] = shade(p, f, grain[i], uPaste[i + 1] - uPaste[i - 1] + uPaste[i + FW] - uPaste[i - FW], 1);
@@ -389,7 +389,6 @@ export class Renderer {
       g.drawImage(this.waterC, 0, 0, W, H);
       g.drawImage(art.upper, UPPER.x, UPPER.y, UPPER.w, UPPER.h);
       g.drawImage(this.upC, 0, 0, W, H);
-      paintBelt(g, sim.discAngle);
       g.drawImage(this.wetC, 0, 0, W, H);
       this.drawDebris(g, sim, true);
       this.drawHose(g, sim, f.time);
@@ -398,7 +397,6 @@ export class Renderer {
       const ds = art.disc.width / art.scale;
       g.drawImage(art.disc, DISC.x - ds / 2, DISC.y - ds / 2, ds, ds);
       g.drawImage(art.upper, UPPER.x, UPPER.y, UPPER.w, UPPER.h);
-      paintBelt(g, 0);
       paintHoseGloss(g, art.hose);
     }
 
